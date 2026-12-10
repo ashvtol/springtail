@@ -559,6 +559,26 @@ impl MonitorWindow {
             )
             .child(div().flex_1())
             .child(self.search.clone())
+            .child(self.toolbar_button(
+                "toggle-history",
+                "Show or hide traffic history",
+                crate::icons::symbols::HISTORY,
+                "≋",
+                self.history.is_some(),
+                |this, cx| this.toggle_history(cx),
+                t,
+                cx,
+            ))
+            .child(self.toolbar_button(
+                "toggle-map",
+                "Show or hide the world map",
+                crate::icons::symbols::MAP,
+                "◫",
+                self.show_map,
+                |this, cx| this.toggle_map(cx),
+                t,
+                cx,
+            ))
             .child(
                 div()
                     .id("toggle-inspector")
@@ -576,8 +596,48 @@ impl MonitorWindow {
                     })
                     .hover(|s| s.bg(p.separator))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_inspector(cx)))
-                    .child("ⓘ"),
+                    .child(symbol_or(
+                        crate::icons::symbols::INSPECTOR,
+                        "ⓘ",
+                        16.,
+                        if self.show_inspector {
+                            p.accent
+                        } else {
+                            p.secondary_label
+                        },
+                        cx,
+                    )),
             )
+    }
+
+    /// A toolbar toggle drawn as an SF Symbol, in the accent colour while on.
+    #[allow(clippy::too_many_arguments)]
+    fn toolbar_button(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        symbol: &'static str,
+        glyph: &'static str,
+        on: bool,
+        toggle: fn(&mut Self, &mut Context<Self>),
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let p = &t.palette;
+        let color = if on { p.accent } else { p.secondary_label };
+        div()
+            .id(id)
+            .debug_selector(move || id.into())
+            .role(Role::Button)
+            .aria_label(label)
+            .px(px(t.spacing.s))
+            .h(px(26.))
+            .flex()
+            .items_center()
+            .rounded(px(t.radius.control))
+            .hover(|s| s.bg(p.separator))
+            .on_click(cx.listener(move |this, _, _, cx| toggle(this, cx)))
+            .child(symbol_or(symbol, glyph, 16., color, cx))
     }
 
     fn render_sidebar(&self, focused: bool, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -633,12 +693,13 @@ impl MonitorWindow {
                     .when(selected, |d| d.bg(p.accent.with_alpha(0.22)))
                     .hover(|s| s.bg(p.separator))
                     .on_click(cx.listener(move |this, _, _, cx| this.select_sidebar(item, cx)))
-                    .child(
-                        div()
-                            .w(px(16.))
-                            .text_color(p.accent)
-                            .child(sidebar_glyph(item)),
-                    )
+                    .child(div().w(px(16.)).flex().justify_center().child(symbol_or(
+                        sidebar_symbol(item),
+                        sidebar_glyph(item),
+                        15.,
+                        p.accent,
+                        cx,
+                    )))
                     .child(item.label())
             }))
             .when(focused, |d| d.child(focus_ring(t, "sidebar-focus-ring")))
@@ -846,6 +907,12 @@ impl MonitorWindow {
                     .text_color(if selected { fg } else { p.ask })
                     .child(if row.favourite { "★" } else { "" }),
             )
+            .when_some(
+                row.app_path
+                    .as_deref()
+                    .and_then(|path| crate::icons::app_icon(path, 16., cx)),
+                |d, icon| d.child(gpui::img(icon).size(px(16.)).flex_none().mr(px(6.))),
+            )
             .child(
                 div()
                     .flex_1()
@@ -995,6 +1062,36 @@ impl MonitorWindow {
             .bg(p.window_background)
             .p(px(t.spacing.l))
             .child(content)
+    }
+}
+
+/// R-UI-05: an SF Symbol `points` tall in `color`, or `glyph` as text where macOS can't
+/// draw one (off the main thread, or not macOS).
+fn symbol_or(
+    name: &str,
+    glyph: &'static str,
+    points: f32,
+    color: impl Into<gpui::Hsla>,
+    cx: &mut App,
+) -> gpui::AnyElement {
+    let color: gpui::Hsla = color.into();
+    match crate::icons::symbol(name, points, color, cx) {
+        Some(image) => gpui::img(image)
+            .size(px(points))
+            .flex_none()
+            .into_any_element(),
+        None => div().text_color(color).child(glyph).into_any_element(),
+    }
+}
+
+fn sidebar_symbol(item: SidebarItem) -> &'static str {
+    use crate::icons::symbols;
+    match item {
+        SidebarItem::All => symbols::ALL_CONNECTIONS,
+        SidebarItem::Apps => symbols::APPS,
+        SidebarItem::Domains => symbols::DOMAINS,
+        SidebarItem::Countries => symbols::COUNTRIES,
+        SidebarItem::Favourites => symbols::FAVOURITES,
     }
 }
 

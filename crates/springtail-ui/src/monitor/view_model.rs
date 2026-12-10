@@ -128,6 +128,8 @@ pub struct Row {
     pub expanded: bool,
     pub favourite: bool,
     pub country: Option<String>,
+    /// The app's binary, on app group rows (for its icon, R-UI-05).
+    pub app_path: Option<std::path::PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -139,6 +141,7 @@ struct Node {
     traffic: Traffic,
     favourite: Option<Favourite>,
     country: Option<String>,
+    app_path: Option<std::path::PathBuf>,
     /// Index into `connections` for leaves.
     connection: Option<usize>,
     children: Vec<Node>,
@@ -635,6 +638,7 @@ impl MonitorViewModel {
                         traffic: c.traffic,
                         favourite: Some(Favourite::Service(c.service.to_string())),
                         country: c.geo.country.map(|cc| cc.to_string()),
+                        app_path: None,
                         connection: Some(i),
                         children: Vec::new(),
                     }
@@ -670,7 +674,16 @@ impl MonitorViewModel {
                     None
                 };
                 let n = members.len();
+                let app_path = if dim == Dimension::App {
+                    members
+                        .first()
+                        .and_then(|&i| self.connections[i].app.as_ref())
+                        .map(|a| a.path.clone())
+                } else {
+                    None
+                };
                 Node {
+                    app_path,
                     id: hash_of(&p),
                     kind: RowKind::Group(dim),
                     label,
@@ -744,6 +757,7 @@ fn flatten_into(
             expanded: is_open && !n.children.is_empty(),
             favourite: n.favourite.as_ref().is_some_and(|f| favs.contains(f)),
             country: n.country.clone(),
+            app_path: n.app_path.clone(),
         });
         if is_open {
             flatten_into(&n.children, depth + 1, expanded, all, favs, out);
