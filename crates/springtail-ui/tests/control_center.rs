@@ -38,7 +38,11 @@ fn r_fnd_04_popover_draws_content(cx: &mut TestAppContext) {
     let window = cx.windows()[0];
     let mut vcx = VisualTestContext::from_window(window, cx);
     vcx.run_until_parked();
-    for part in ["control-center", "control-center-rates", "control-center-top-apps"] {
+    for part in [
+        "control-center",
+        "control-center-rates",
+        "control-center-top-apps",
+    ] {
         assert!(vcx.debug_bounds(part).is_some(), "{part} drawn");
     }
 }

@@ -46,7 +46,10 @@ fn r_fnd_04_status_item_toggles_popover(cx: &mut TestAppContext) {
 #[gpui::test]
 fn r_fnd_04_show_monitor_finds_window(cx: &mut TestAppContext) {
     let fake = Rc::new(FakeSystemAppearance(Appearance::light()));
-    assert!(!cx.update(springtail_ui::app::show_monitor), "no window yet");
+    assert!(
+        !cx.update(springtail_ui::app::show_monitor),
+        "no window yet"
+    );
     cx.update(|cx| {
         theme::install(fake.as_ref(), cx);
         open_main_window(MonitorFeed::default(), fake.clone(), cx).detach();
