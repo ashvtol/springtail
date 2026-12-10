@@ -4,7 +4,24 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "springtail-ui"
+path = "src/main.rs"
+
 [dependencies]
+gpui.workspace = true
+gpui_platform.workspace = true
+futures = "0.3"
+anyhow.workspace = true
+log.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSThread", "NSGeometry"] }
+objc2-app-kit = { version = "0.3", features = ["NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSResponder", "NSImage", "NSCell", "NSButtonCell", "NSActionCell", "NSWindow", "NSGraphics", "objc2-core-foundation"] }
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true
