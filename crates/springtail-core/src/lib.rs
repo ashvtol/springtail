@@ -4,5 +4,6 @@
 pub use sniffnet_packet_parser::Protocol;
 
 pub mod blocklist;
+pub mod geo;
 pub mod service;
 mod service_query;
