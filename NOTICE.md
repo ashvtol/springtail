@@ -10,7 +10,7 @@ Springtail is licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENS
 | Network engine moved from Sniffnet (see `specs/001-core-extraction/MOVED.md`) | `crates/springtail-core/` | Sniffnet | MIT OR Apache-2.0, © 2022 Bellini Giuliano |
 | Service categories | `crates/springtail-core/data/categories.txt` | Sniffnet | MIT OR Apache-2.0 |
 | Port → service names | `crates/springtail-core/data/services.txt` | IANA Service Name and Transport Protocol Port Number Registry | Public domain (CC0), per IANA's licensing terms |
-| IP-to-country and IP-to-ASN databases, built into the app | `crates/springtail-core/data/geo/` | [DB-IP](https://db-ip.com) Lite, release noted in `data/geo/SOURCE.md`, via `scripts/update-geo.sh` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). IP Geolocation by DB-IP |
+| IP-to-country and IP-to-ASN databases, built into the app | `crates/springtail-core/data/geo/` | [DB-IP](https://db-ip.com) Lite, release noted in `data/geo/SOURCE.md`, via `scripts/update-geo.sh` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). IP Geolocation by DB-IP; the app credits DB-IP wherever it shows locations |
 | World map outlines and country points | `crates/springtail-ui/data/world.txt` | Natural Earth v5.1.2 (1:110m land, 1:50m countries), via `scripts/update-map.py` | Public domain |
 | IP-to-location sample databases (test fixtures) | `tests/fixtures/mmdb/` | Sniffnet's test resources, from IPinfo sample data | See IPinfo's terms; used for tests only |
 

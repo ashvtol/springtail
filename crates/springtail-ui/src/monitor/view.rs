@@ -689,6 +689,15 @@ impl MonitorWindow {
                         )
                         .child(div().child(value))
                 }))
+                .when_some(insp.footnote, |d, note| {
+                    d.child(
+                        div()
+                            .pt(px(t.spacing.s))
+                            .text_size(px(t.typography.caption))
+                            .text_color(p.tertiary_label)
+                            .child(note),
+                    )
+                })
                 .into_any_element(),
             None => div()
                 .pt(px(t.spacing.xl))

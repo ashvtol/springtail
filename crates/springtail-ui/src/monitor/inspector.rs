@@ -9,6 +9,8 @@ pub struct Inspector {
     pub subtitle: String,
     /// (label, value) pairs, in display order.
     pub fields: Vec<(&'static str, String)>,
+    /// Small print under the fields, e.g. where location data came from.
+    pub footnote: Option<String>,
 }
 
 /// 1536 → "1.5 KB" (decimal units, as Finder does).
@@ -100,6 +102,10 @@ impl Inspector {
                 ("First Seen", format_time(c.first_seen.0)),
                 ("Last Seen", format_time(c.last_seen.0)),
             ],
+            footnote: Some(format!(
+                "Country and ASN: {}",
+                springtail_core::geo::BUNDLED_GEO_ATTRIBUTION
+            )),
         }
     }
 
@@ -113,6 +119,7 @@ impl Inspector {
                 ("Data Out", format_bytes(t.bytes_out)),
                 ("Packets", (t.packets_in + t.packets_out).to_string()),
             ],
+            footnote: None,
         }
     }
 }

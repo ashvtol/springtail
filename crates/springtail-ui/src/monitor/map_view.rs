@@ -21,11 +21,15 @@ pub fn render_map(model: MapModel, t: &Theme) -> impl IntoElement {
             if u == 1 { "" } else { "s" }
         ),
     };
-    let hint = if model.home.is_some() {
-        "Points are country centres unless a city is known. Arcs start from your time zone’s city."
-    } else {
-        "Points are country centres unless a city is known."
-    };
+    let hint = format!(
+        "{}Locations: {}",
+        if model.home.is_some() {
+            "Points are country centres; arcs start from your time zone’s city. "
+        } else {
+            "Points are country centres. "
+        },
+        springtail_core::geo::BUNDLED_GEO_ATTRIBUTION
+    );
     let label = p.label;
     div()
         .id("world-map")

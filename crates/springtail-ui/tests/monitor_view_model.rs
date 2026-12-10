@@ -232,6 +232,29 @@ fn r_mon_05_inspector_fields() {
     assert_eq!(get("Last Seen"), "2025-12-10 04:14:20 UTC");
 }
 
+/// R-MON-05: a connection's details credit where its country and ASN came from, as the
+/// bundled DB-IP Lite licence (CC BY 4.0) requires.
+#[test]
+fn r_mon_05_inspector_credits_location_source() {
+    let mut vm = vm_with(&small());
+    vm.set_expand_all(true);
+    let ix = vm
+        .rows()
+        .iter()
+        .position(|r| r.label == "api.github.com:443")
+        .expect("row");
+    vm.select_index(ix);
+    let note = vm
+        .inspector()
+        .expect("inspector")
+        .footnote
+        .expect("footnote");
+    assert!(note.contains("IP Geolocation by DB-IP"), "{note}");
+    assert!(note.contains("https://db-ip.com"), "{note}");
+    vm.select_index(1); // Safari group: no location shown
+    assert!(vm.inspector().expect("group").footnote.is_none());
+}
+
 #[test]
 fn r_mon_05_inspector_for_group_and_none() {
     let mut vm = vm_with(&small());
