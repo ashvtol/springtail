@@ -29,6 +29,65 @@ pub fn recording_path() -> PathBuf {
     support_dir().join("current-capture.pcap")
 }
 
+/// R-MON-10: copies the live recording to `dest`. The error is a sentence for the user.
+pub fn export_recording(src: &Path, dest: &Path) -> Result<(), String> {
+    if !src.exists() {
+        return Err("No live capture has been recorded yet, so there is nothing to export.".into());
+    }
+    std::fs::copy(src, dest)
+        .map(|_| ())
+        .map_err(|e| format!("Couldn’t save the capture to {}: {e}", dest.display()))
+}
+
+/// Wires File ▸ Import Capture… (opens the file in a new monitor window) and
+/// File ▸ Export Capture… (saves the live recording).
+pub fn install_file_actions(
+    appearance: std::rc::Rc<dyn crate::theme::SystemAppearance>,
+    cx: &mut gpui::App,
+) {
+    use crate::menus::{ExportPcap, ImportPcap};
+    use gpui::PathPromptOptions;
+    use gpui::prelude::*;
+    cx.on_action(move |_: &ImportPcap, cx| {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Open Capture".into()),
+        });
+        let appearance = appearance.clone();
+        cx.spawn(async move |cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            cx.update(|cx| {
+                let feed = start_file(&path, vec![]);
+                crate::app::open_main_window(feed, appearance, cx).detach_and_log_err(cx);
+            });
+        })
+        .detach();
+    });
+    cx.on_action(|_: &ExportPcap, cx| {
+        let dest = cx.prompt_for_new_path(&home_dir(), Some("Springtail Capture.pcap"));
+        cx.spawn(async move |_| {
+            let Ok(Ok(Some(dest))) = dest.await else {
+                return;
+            };
+            if let Err(e) = export_recording(&recording_path(), &dest) {
+                log::error!("{e}");
+            }
+        })
+        .detach();
+    });
+}
+
+fn home_dir() -> PathBuf {
+    std::env::var_os("HOME").map_or_else(std::env::temp_dir, PathBuf::from)
+}
+
 fn spawn(
     source: Box<dyn FlowSource>,
     resolver: Arc<dyn DnsResolver>,

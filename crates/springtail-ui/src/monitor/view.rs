@@ -47,6 +47,9 @@ pub struct MonitorFeed {
     pub favourites_file: Option<FavouritesFile>,
 }
 
+/// Width of the Data In / Data Out columns, shared by header and rows so they align.
+const BYTES_COLUMN: f32 = 96.;
+
 pub struct MonitorWindow {
     vm: MonitorViewModel,
     feed: Option<Receiver<CoreSnapshot>>,
@@ -379,8 +382,23 @@ impl MonitorWindow {
             .text_size(px(t.typography.caption))
             .text_color(p.secondary_label)
             .child(div().flex_1().child("Name"))
-            .child(div().w(px(90.)).flex().justify_end().child("Data In"))
-            .child(div().w(px(90.)).flex().justify_end().child("Data Out"));
+            .child(
+                div()
+                    .debug_selector(|| "header-bytes-in".into())
+                    .w(px(BYTES_COLUMN))
+                    .flex_none()
+                    .flex()
+                    .justify_end()
+                    .child("Data In"),
+            )
+            .child(
+                div()
+                    .w(px(BYTES_COLUMN))
+                    .flex_none()
+                    .flex()
+                    .justify_end()
+                    .child("Data Out"),
+            );
         let body = if count == 0 {
             self.render_empty(t).into_any_element()
         } else {
@@ -465,6 +483,8 @@ impl MonitorWindow {
                 Role::Row
             })
             .aria_label(SharedString::from(row.label.clone()))
+            .debug_selector(move || format!("row-{ix}"))
+            .w_full()
             .h(px(t.row_height.table))
             .flex()
             .items_center()
@@ -504,16 +524,23 @@ impl MonitorWindow {
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
                     .flex()
+                    .items_baseline()
                     .gap(px(t.spacing.s))
                     .overflow_hidden()
+                    .whitespace_nowrap()
                     .child(
                         div()
+                            .flex_none()
                             .font_weight(label_weight)
                             .child(SharedString::from(row.label.clone())),
                     )
                     .child(
                         div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
                             .text_size(px(t.typography.caption))
                             .text_color(fg2)
                             .child(SharedString::from(row.detail.clone())),
@@ -521,7 +548,9 @@ impl MonitorWindow {
             )
             .child(
                 div()
-                    .w(px(90.))
+                    .debug_selector(move || format!("row-{ix}-bytes-in"))
+                    .w(px(BYTES_COLUMN))
+                    .flex_none()
                     .flex()
                     .justify_end()
                     .text_color(fg2)
@@ -529,7 +558,8 @@ impl MonitorWindow {
             )
             .child(
                 div()
-                    .w(px(90.))
+                    .w(px(BYTES_COLUMN))
+                    .flex_none()
                     .flex()
                     .justify_end()
                     .text_color(fg2)

@@ -8,6 +8,10 @@ license.workspace = true
 name = "springtail-ui"
 path = "src/main.rs"
 
+[features]
+# Dev only: lets `SPRINGTAIL_SCREENSHOT` render the main window to a PNG.
+dev-screenshot = ["gpui/test-support", "gpui_platform/test-support"]
+
 [dependencies]
 springtail-core.workspace = true
 serde.workspace = true
@@ -17,6 +21,7 @@ gpui_platform.workspace = true
 futures = "0.3"
 anyhow.workspace = true
 log.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

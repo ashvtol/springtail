@@ -2,3 +2,4 @@
 vendor/sniffnet/target
 *.profraw
 .DS_Store
+.memsearch/

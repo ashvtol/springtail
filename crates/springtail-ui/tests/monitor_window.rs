@@ -147,3 +147,34 @@ fn r_mon_01_empty_state_explains(cx: &mut TestAppContext) {
     );
     assert!(cx.debug_bounds("empty-state").is_some());
 }
+
+/// R-MON-01: rows span the list and the byte columns line up under their headers at every depth.
+#[gpui::test]
+fn r_mon_01_rows_fill_width_and_columns_align(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, MonitorFeed::default());
+    view.update(cx, |v, cx| {
+        v.apply_snapshot(&small(), cx);
+        v.view_model_mut().set_expand_all(true);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let list = cx.debug_bounds("connection-list").expect("list drawn");
+    let header_in = cx.debug_bounds("header-bytes-in").expect("header drawn");
+    let rows = view.read_with(cx, |v, _| v.view_model().rows().len());
+    assert!(rows >= 3, "expanded fixture has nested rows");
+    for ix in 0..rows {
+        let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+        let Some(row) = cx.debug_bounds(leak(format!("row-{ix}"))) else {
+            continue;
+        };
+        let cell = cx
+            .debug_bounds(leak(format!("row-{ix}-bytes-in")))
+            .expect("cell drawn");
+        assert_eq!(row.size.width, list.size.width, "row {ix} spans the list");
+        assert_eq!(
+            cell.right(),
+            header_in.right(),
+            "row {ix} Data In aligns with header"
+        );
+    }
+}
