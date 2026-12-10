@@ -1,5 +1,6 @@
 //! The Rules window (spec 005).
 
+pub mod matching;
 pub mod view_model;
 pub mod window;
 
@@ -108,7 +109,7 @@ pub fn demo_library() -> Library {
             mine,
             rule(
                 Action::Allow,
-                signed("com.apple.Safari"),
+                signed("com.example.safari"),
                 Remote::Any,
                 Ports::Single(443),
                 Some("Web browsing"),
@@ -138,8 +139,8 @@ pub fn demo_library() -> Library {
             mine,
             rule(
                 Action::Allow,
-                signed("com.apple.Music"),
-                Remote::Domain("apple.com".into()),
+                signed("com.example.spotify"),
+                Remote::Domain("spotify.com".into()),
                 Ports::Any,
                 None,
             ),
@@ -158,7 +159,7 @@ pub fn demo_library() -> Library {
             work,
             rule(
                 Action::Allow,
-                signed("com.tinyspeck.slackmacgap"),
+                signed("com.example.slack"),
                 Remote::Domain("slack.com".into()),
                 Ports::Single(443),
                 None,
@@ -168,7 +169,7 @@ pub fn demo_library() -> Library {
             work,
             rule(
                 Action::Allow,
-                signed("us.zoom.xos"),
+                signed("com.example.zoom"),
                 Remote::Any,
                 Ports::Range(8801, 8810),
                 Some("Zoom media"),
@@ -195,4 +196,20 @@ pub fn demo_library() -> Library {
     }
     lib.add_subscription("Tracker Blocklist", "https://example.com/trackers.lsrules");
     lib
+}
+
+/// Selects a rule (showing all rules, unfiltered) and brings the Rules window forward
+/// (R-RUI-05, and "Show in Rules" later).
+pub fn reveal_rule(id: springtail_rules::model::RuleId, cx: &mut App) {
+    let Some(model) = RulesModel::try_get(cx) else {
+        return;
+    };
+    model.update(cx, |vm, cx| {
+        vm.set_scope(view_model::Scope::All);
+        vm.set_filter(None);
+        vm.set_query("");
+        vm.select(Some(id));
+        cx.notify();
+    });
+    gpui::TaskExt::detach_and_log_err(show_rules(cx), cx);
 }

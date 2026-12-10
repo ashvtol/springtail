@@ -18,7 +18,7 @@ use gpui::{
 };
 use springtail_rules::library::GroupId;
 use springtail_rules::model::{
-    Action, Direction, Lifetime, Ports, Process, Protocol, Remote, Rule, RuleId,
+    Action, Direction, Lifetime, Mode, Ports, Process, Protocol, Remote, Rule, RuleId,
 };
 use std::collections::HashMap;
 
@@ -32,6 +32,12 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("down", SelectNextRule, Some("RulesTable")),
     ]
 }
+
+/// Name fields for the active profile (sidebar) and the group in view (group panel).
+const OTHER_FIELDS: [(&str, &str, &str); 2] = [
+    ("profile-name", "Profile name", "Profile name"),
+    ("group-name", "Group name", "Group name"),
+];
 
 /// The editor's text fields, by name.
 const FIELDS: [(&str, &str, &str); 4] = [
@@ -71,7 +77,7 @@ impl RulesWindow {
             }),
         ];
         let mut fields = HashMap::new();
-        for (name, label, placeholder) in FIELDS {
+        for (name, label, placeholder) in FIELDS.into_iter().chain(OTHER_FIELDS) {
             let f = cx
                 .new(|cx| TextField::new(&format!("rule-{name}"), label, placeholder, window, cx));
             subs.push(cx.subscribe(&f, move |this, _, ev: &TextFieldEvent, cx| {
@@ -93,7 +99,8 @@ impl RulesWindow {
         this
     }
 
-    /// One of the editor's text fields: "process", "remote", "ports" or "note".
+    /// One of the text fields: the rule editor's "process", "remote", "ports" or "note",
+    /// or "profile-name" or "group-name".
     pub fn field(&self, name: &str) -> Entity<TextField> {
         self.fields[name].clone()
     }
@@ -115,6 +122,22 @@ impl RulesWindow {
     /// Puts the selected rule's values in the fields. Fields holding rejected text keep
     /// it while the same rule stays selected.
     fn sync_fields(&mut self, cx: &mut Context<Self>) {
+        let (profile, group) = {
+            let vm = self.model.read(cx);
+            let lib = vm.library();
+            let group = match vm.scope() {
+                Scope::Group(g) => lib.group(g).map(|g| g.name.clone()),
+                Scope::All => None,
+            };
+            (lib.active_profile().name.clone(), group.unwrap_or_default())
+        };
+        for (name, text) in [("profile-name", profile), ("group-name", group)] {
+            self.fields[name].update(cx, |f, cx| {
+                if f.text() != text {
+                    f.set_text(&text, cx);
+                }
+            });
+        }
         let rule = self.selected_rule(cx);
         let id = rule.as_ref().map(|r| r.id);
         if id != self.shown {
@@ -144,6 +167,30 @@ impl RulesWindow {
     }
 
     fn field_submitted(&mut self, name: &'static str, text: &str, cx: &mut Context<Self>) {
+        let t = text.trim();
+        match name {
+            "profile-name" if !t.is_empty() => {
+                self.edit(cx, |vm| {
+                    let id = vm.library().active_profile().id;
+                    vm.rename_profile(id, t);
+                });
+                return;
+            }
+            "group-name" if !t.is_empty() => {
+                self.edit(cx, |vm| {
+                    if let Scope::Group(g) = vm.scope() {
+                        vm.rename_group(g, t);
+                    }
+                });
+                return;
+            }
+            "profile-name" | "group-name" => {
+                // An empty name: put the old one back.
+                self.sync_fields(cx);
+                return;
+            }
+            _ => {}
+        }
         let Some(mut rule) = self.selected_rule(cx) else {
             return;
         };
@@ -311,7 +358,17 @@ impl RulesWindow {
                 t,
                 cx,
             ))
-            .child(section_header("Groups", t));
+            .child(header_with_add(
+                "Groups",
+                "rules-add-group",
+                "New Group",
+                t,
+                cx.listener(|this, _, _, cx| {
+                    this.edit(cx, |vm| {
+                        vm.add_group("New Group");
+                    });
+                }),
+            ));
         for (id, name, count, on) in groups {
             col = col.child(self.sidebar_item(
                 &format!("rules-group-{}", id.0),
@@ -323,7 +380,151 @@ impl RulesWindow {
                 cx,
             ));
         }
-        col
+        col.child(self.render_profiles(t, cx))
+    }
+
+    /// R-PRF-01: the profiles, the active one's mode and name.
+    fn render_profiles(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = &t.palette;
+        let lib = self.model.read(cx).library();
+        let active = lib.active_profile().id;
+        let mode = lib.active_profile().mode;
+        let profiles: Vec<_> = lib
+            .profiles()
+            .iter()
+            .map(|p| (p.id, p.name.clone()))
+            .collect();
+        let mut col = div().flex().flex_col().gap(px(2.)).child(header_with_add(
+            "Profiles",
+            "rules-add-profile",
+            "New Profile",
+            t,
+            cx.listener(|this, _, _, cx| {
+                this.edit(cx, |vm| {
+                    vm.add_profile("New Profile");
+                });
+            }),
+        ));
+        for (id, name) in profiles {
+            let on = id == active;
+            let sel: SharedString = format!("rules-profile-{}", id.0).into();
+            col = col.child(
+                div()
+                    .id(sel.clone())
+                    .role(Role::RadioButton)
+                    .aria_label(SharedString::from(format!("Profile {name}")))
+                    .debug_selector(move || sel.to_string())
+                    .h(px(t.row_height.sidebar))
+                    .px(px(t.spacing.s))
+                    .flex()
+                    .items_center()
+                    .gap(px(t.spacing.s))
+                    .rounded(px(t.radius.control))
+                    .text_size(px(t.typography.body))
+                    .hover(|d| d.bg(p.separator))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.edit(cx, |vm| vm.activate_profile(id));
+                    }))
+                    .child(
+                        div()
+                            .w(px(14.))
+                            .flex_none()
+                            .text_color(p.accent)
+                            .child(if on { "●" } else { "" }),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .when(on, |d| d.font_weight(gpui::FontWeight::MEDIUM))
+                            .child(SharedString::from(name)),
+                    ),
+            );
+        }
+        col.child(
+            div()
+                .pt(px(t.spacing.s))
+                .px(px(t.spacing.xs))
+                .flex()
+                .flex_col()
+                .gap(px(t.spacing.s))
+                .child(self.fields["profile-name"].clone())
+                .child(form_row("When no rule matches", t).child(segmented(
+                    "rules-mode",
+                    &[
+                        ("alert", "Ask", mode == Mode::Alert),
+                        ("silent-allow", "Allow", mode == Mode::SilentAllow),
+                        ("silent-deny", "Deny", mode == Mode::SilentDeny),
+                    ],
+                    t,
+                    cx,
+                    |this, key, cx| {
+                        let m = match key {
+                            "silent-allow" => Mode::SilentAllow,
+                            "silent-deny" => Mode::SilentDeny,
+                            _ => Mode::Alert,
+                        };
+                        this.edit(cx, |vm| vm.set_mode(m));
+                    },
+                ))),
+        )
+    }
+
+    /// The group in view, when no rule is selected: its name and Delete.
+    fn render_group_panel(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let vm = self.model.read(cx);
+        let Scope::Group(id) = vm.scope() else {
+            return None;
+        };
+        let g = vm.library().group(id)?;
+        if !g.is_local() {
+            return None;
+        }
+        let count = g.rules.len();
+        let p = &t.palette;
+        Some(
+            div()
+                .debug_selector(|| "group-panel".into())
+                .flex()
+                .flex_col()
+                .gap(px(t.spacing.m))
+                .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("Group"))
+                .child(form_row("Name", t).child(self.fields["group-name"].clone()))
+                .child(
+                    div()
+                        .text_color(p.secondary_label)
+                        .child(SharedString::from(match count {
+                            0 => "No rules yet. Choose File ▸ New Rule to add one.".to_owned(),
+                            1 => "1 rule.".to_owned(),
+                            n => format!("{n} rules."),
+                        })),
+                )
+                .child(
+                    div()
+                        .id("group-delete")
+                        .role(Role::Button)
+                        .aria_label("Delete Group")
+                        .debug_selector(|| "group-delete".into())
+                        .self_start()
+                        .px(px(t.spacing.m))
+                        .h(px(24.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(t.radius.control))
+                        .bg(p.separator)
+                        .text_color(p.deny)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.edit(cx, |vm| vm.delete_group(id));
+                            // The panel (and any field in it) is gone: keep keys working.
+                            this.table_focus.focus(window, cx);
+                        }))
+                        .child("Delete Group"),
+                )
+                .into_any_element(),
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -615,6 +816,9 @@ impl RulesWindow {
             .text_color(p.label)
             .overflow_y_scroll();
         let Some(rule) = self.selected_rule(cx) else {
+            if let Some(panel) = self.render_group_panel(t, cx) {
+                return shell.child(panel);
+            }
             return shell.child(
                 div()
                     .debug_selector(|| "rule-editor-empty".into())
@@ -958,4 +1162,31 @@ fn segmented(
         );
     }
     bar
+}
+
+/// A sidebar section title with a small + button.
+fn header_with_add(
+    text: &'static str,
+    selector: &'static str,
+    label: &'static str,
+    t: &Theme,
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .child(div().flex_1().child(section_header(text, t)))
+        .child(
+            div()
+                .id(selector)
+                .role(Role::Button)
+                .aria_label(label)
+                .debug_selector(move || selector.into())
+                .px(px(t.spacing.s))
+                .pt(px(t.spacing.s))
+                .text_color(t.palette.secondary_label)
+                .hover(|d| d.text_color(t.palette.label))
+                .on_click(on_click)
+                .child("+"),
+        )
 }

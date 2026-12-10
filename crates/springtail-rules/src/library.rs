@@ -109,6 +109,15 @@ pub struct Profile {
     pub groups: BTreeSet<GroupId>,
 }
 
+/// A removed group with what's needed to put it back exactly (undo).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovedGroup {
+    pub index: usize,
+    pub group: RuleGroup,
+    /// The profiles it was switched on in.
+    pub in_profiles: Vec<ProfileId>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LibraryError {
     #[error("there is no such group")]
@@ -210,6 +219,35 @@ impl Library {
             p.groups.remove(&id);
         }
         Some(self.groups.remove(i))
+    }
+
+    /// Removes a group, keeping what [`Library::restore_group`] needs to undo it.
+    pub fn take_group(&mut self, id: GroupId) -> Option<RemovedGroup> {
+        let index = self.groups.iter().position(|g| g.id == id)?;
+        let in_profiles = self
+            .profiles
+            .iter()
+            .filter(|p| p.groups.contains(&id))
+            .map(|p| p.id)
+            .collect();
+        let group = self.remove_group(id)?;
+        Some(RemovedGroup {
+            index,
+            group,
+            in_profiles,
+        })
+    }
+
+    /// Puts back a group from [`Library::take_group`].
+    pub fn restore_group(&mut self, removed: RemovedGroup) {
+        let id = removed.group.id;
+        let at = removed.index.min(self.groups.len());
+        self.groups.insert(at, removed.group);
+        for p in &mut self.profiles {
+            if removed.in_profiles.contains(&p.id) {
+                p.groups.insert(id);
+            }
+        }
     }
 
     pub fn rename_group(&mut self, id: GroupId, name: &str) -> Result<(), LibraryError> {

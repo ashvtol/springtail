@@ -2,9 +2,11 @@
 //! no GPUI. Every edit is saved at once (R-RUI-02) and can be undone (R-RUI-04).
 
 use springtail_rules::analysis::redundant;
-use springtail_rules::library::{GroupId, Library, LibraryError, LibraryFile};
+use springtail_rules::library::{
+    GroupId, Library, LibraryError, LibraryFile, ProfileId, RemovedGroup,
+};
 use springtail_rules::model::{
-    Action, Direction, Ports, Process, Protocol, Remote, Rule, RuleId, Timestamp,
+    Action, Direction, Mode, Ports, Process, Protocol, Remote, Rule, RuleId, Timestamp,
 };
 use std::collections::HashSet;
 
@@ -81,6 +83,8 @@ enum Edit {
         before: Rule,
         after: Rule,
     },
+    /// A whole group was deleted.
+    RemoveGroup(RemovedGroup),
 }
 
 pub struct RulesViewModel {
@@ -142,8 +146,14 @@ impl RulesViewModel {
         self.scope
     }
 
+    /// Shows all rules or one group's; a selected rule outside it is deselected.
     pub fn set_scope(&mut self, scope: Scope) {
         self.scope = scope;
+        if let (Scope::Group(g), Some(id)) = (scope, self.selected)
+            && self.lib.group_of(id) != Some(g)
+        {
+            self.selected = None;
+        }
     }
 
     pub fn query(&self) -> &str {
@@ -215,6 +225,67 @@ impl RulesViewModel {
 
     // ---- edits ----
 
+    /// A new local group, on in the active profile; the view moves to it.
+    pub fn add_group(&mut self, name: &str) -> GroupId {
+        let id = self.lib.add_group(name);
+        self.set_scope(Scope::Group(id));
+        self.save();
+        id
+    }
+
+    pub fn rename_group(&mut self, id: GroupId, name: &str) {
+        if self.lib.rename_group(id, name).is_ok() {
+            self.save();
+        }
+    }
+
+    /// Deletes a group and its rules; undoable.
+    pub fn delete_group(&mut self, id: GroupId) {
+        let Some(removed) = self.lib.take_group(id) else {
+            return;
+        };
+        if self.scope == Scope::Group(id) {
+            self.scope = Scope::All;
+        }
+        self.done(Edit::RemoveGroup(removed));
+    }
+
+    /// A new profile with the active one's groups, made active (R-PRF-01).
+    pub fn add_profile(&mut self, name: &str) -> ProfileId {
+        let mode = self.lib.active_profile().mode;
+        let id = self.lib.add_profile(name, mode);
+        let _ = self.lib.activate(id);
+        self.save();
+        id
+    }
+
+    pub fn activate_profile(&mut self, id: ProfileId) {
+        if self.lib.activate(id).is_ok() {
+            self.save();
+        }
+    }
+
+    pub fn rename_profile(&mut self, id: ProfileId, name: &str) {
+        if self.lib.rename_profile(id, name).is_ok() {
+            self.save();
+        }
+    }
+
+    /// The active profile's mode: what happens when no rule matches.
+    pub fn set_mode(&mut self, mode: Mode) {
+        let id = self.lib.active_profile().id;
+        if self.lib.set_mode(id, mode).is_ok() {
+            self.save();
+        }
+    }
+
+    /// Deletes a profile that isn't active.
+    pub fn delete_profile(&mut self, id: ProfileId) -> Result<(), LibraryError> {
+        self.lib.remove_profile(id)?;
+        self.save();
+        Ok(())
+    }
+
     /// Switches a whole group on or off in the active profile (R-GRP-01). Saved, not
     /// undoable: it's a switch, and the checkbox shows its state.
     pub fn set_group_enabled(&mut self, id: GroupId, on: bool) {
@@ -235,17 +306,24 @@ impl RulesViewModel {
             (Edit::Replace { before, .. }, false) => {
                 self.lib.replace_rule(before.clone()).map(|_| ())
             }
+            (Edit::RemoveGroup(r), true) => self
+                .lib
+                .take_group(r.group.id)
+                .map(|_| ())
+                .ok_or(LibraryError::NoGroup),
+            (Edit::RemoveGroup(r), false) => {
+                self.lib.restore_group(r.clone());
+                Ok(())
+            }
         }
     }
 
     /// Records a done edit: marks the rule changed, clears redo, saves.
     fn done(&mut self, edit: Edit) {
-        let id = match &edit {
-            Edit::Insert { rule, .. } | Edit::Remove { rule, .. } => rule.id,
-            Edit::Replace { after, .. } => after.id,
-        };
-        if !matches!(edit, Edit::Remove { .. }) {
-            self.lib.mark_changed(id, self.now);
+        match &edit {
+            Edit::Insert { rule, .. } => self.lib.mark_changed(rule.id, self.now),
+            Edit::Replace { after, .. } => self.lib.mark_changed(after.id, self.now),
+            Edit::Remove { .. } | Edit::RemoveGroup(_) => {}
         }
         self.undo.push(edit);
         self.redo.clear();

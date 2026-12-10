@@ -575,6 +575,13 @@ impl MonitorViewModel {
         }
     }
 
+    /// The connection selected in the list, when the selection is one connection (not an
+    /// app or host group).
+    pub fn selected_connection(&self) -> Option<&ConnectionInfo> {
+        let node = find(&self.tree, self.selected?)?;
+        node.connection.map(|ix| &self.connections[ix])
+    }
+
     pub fn inspector(&self) -> Option<Inspector> {
         let node = find(&self.tree, self.selected?)?;
         Some(match node.connection {

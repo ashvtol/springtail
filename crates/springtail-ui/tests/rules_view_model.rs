@@ -235,7 +235,22 @@ fn r_rui_03_search_and_scope() {
     vm.set_query("work");
     assert_eq!(vm.rows().len(), 1, "group name is searchable");
     vm.set_query("");
+    let git = vm
+        .library()
+        .rules()
+        .find(|(_, r)| r.ports == Ports::Single(22))
+        .expect("git")
+        .1
+        .id;
+    vm.select(Some(git));
+    vm.set_scope(Scope::Group(work));
+    assert_eq!(vm.selected(), Some(git), "still in view");
     vm.set_scope(Scope::Group(g));
+    assert_eq!(
+        vm.selected(),
+        None,
+        "a rule outside the group is deselected"
+    );
     assert_eq!(vm.rows().len(), 1);
     assert_eq!(vm.rows()[0].remote, "ads.example");
 }
@@ -302,4 +317,49 @@ fn r_rui_01_ports_input(#[case] text: &str, #[case] want: Ports) {
 fn r_rui_01_bad_input_explains(#[case] err: Option<String>) {
     let msg = err.expect("rejected");
     assert!(msg.ends_with('.') && msg.len() > 20, "{msg}");
+}
+
+/// R-PRF-01: profiles are added, switched, renamed and given a mode from the view model,
+/// and each change is saved.
+#[test]
+fn r_prf_01_profiles_in_view_model() {
+    let dir = tempfile::tempdir().expect("dir");
+    let file = LibraryFile(dir.path().join("rules.json"));
+    let mut vm = RulesViewModel::new(Library::default(), Some(file.clone()));
+    let office = vm.add_profile("Office");
+    assert_eq!(
+        vm.library().active_profile().id,
+        office,
+        "a new profile becomes active"
+    );
+    vm.set_mode(Mode::SilentDeny);
+    vm.rename_profile(office, "Work Day");
+    let saved = file.load();
+    assert_eq!(saved.active_profile().name, "Work Day");
+    assert_eq!(saved.active_profile().mode, Mode::SilentDeny);
+    let first = saved.profiles()[0].id;
+    vm.activate_profile(first);
+    assert_eq!(file.load().active_profile().mode, Mode::Alert);
+}
+
+/// R-GRP-01: groups are added and renamed; deleting one (with its rules) can be undone.
+#[test]
+fn r_grp_01_delete_group_undoable() {
+    let mut vm = vm();
+    let work = vm.add_group("Work");
+    vm.rename_group(work, "Office");
+    let a = vm.create(work, rule(Action::Deny, host("a"))).expect("ok");
+    vm.set_scope(Scope::Group(work));
+    vm.delete_group(work);
+    assert!(vm.library().group(work).is_none());
+    assert_eq!(vm.scope(), Scope::All, "view leaves the deleted group");
+    assert!(vm.undo());
+    assert_eq!(
+        vm.library().group(work).map(|g| g.name.as_str()),
+        Some("Office")
+    );
+    assert!(vm.library().group_enabled(work), "back on in the profile");
+    assert!(vm.library().rule(a).is_some());
+    assert!(vm.redo());
+    assert!(vm.library().group(work).is_none());
 }

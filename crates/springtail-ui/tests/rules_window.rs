@@ -189,3 +189,63 @@ fn r_rui_03_filter_chips(cx: &mut TestAppContext) {
     click(cx, "rules-filter-disabled");
     assert!(cx.debug_bounds("rule-row-1").is_some(), "chip off again");
 }
+
+/// R-PRF-01: the sidebar lists profiles; clicking one makes it active, and the mode
+/// buttons set the active profile's mode.
+#[gpui::test]
+fn r_prf_01_sidebar_profiles(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, None);
+    click(cx, "rules-add-profile");
+    let active = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            RulesModel::get(cx)
+                .read(cx)
+                .library()
+                .active_profile()
+                .clone()
+        })
+    };
+    assert_eq!(active(cx).id.0, 2, "new profile is active");
+    click(cx, "rules-mode-silent-deny");
+    assert_eq!(active(cx).mode, Mode::SilentDeny);
+    enter(&view, cx, "profile-name", "Travel");
+    assert_eq!(active(cx).name, "Travel");
+    click(cx, "rules-profile-1");
+    assert_eq!(active(cx).id.0, 1);
+    assert_eq!(active(cx).mode, Mode::Alert);
+    let name = field(&view, cx, "profile-name");
+    assert_eq!(
+        cx.update(|_, cx| name.read(cx).text().to_owned()),
+        "Default",
+        "field follows"
+    );
+}
+
+/// R-GRP-01: groups are added from the sidebar, renamed in the group panel, and deleted
+/// (undoably).
+#[gpui::test]
+fn r_grp_01_add_rename_delete_group(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, None);
+    click(cx, "rules-add-group");
+    assert!(cx.debug_bounds("rules-group-2").is_some());
+    assert!(
+        cx.debug_bounds("group-panel").is_some(),
+        "shown for the new, selected group"
+    );
+    enter(&view, cx, "group-name", "Games");
+    let name = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            RulesModel::get(cx)
+                .read(cx)
+                .library()
+                .groups()
+                .get(1)
+                .map(|g| g.name.clone())
+        })
+    };
+    assert_eq!(name(cx).as_deref(), Some("Games"));
+    click(cx, "group-delete");
+    assert_eq!(name(cx), None);
+    cx.simulate_keystrokes("cmd-z");
+    assert_eq!(name(cx).as_deref(), Some("Games"));
+}

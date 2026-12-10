@@ -150,6 +150,10 @@ impl MonitorWindow {
                 SavedLayout::update(cx, |l| l.bounds = Some(saved));
             }
         }));
+        // R-RUI-05: the inspector's matching rules follow rule edits.
+        if let Some(rules) = crate::rules::RulesModel::try_get(cx) {
+            subs.push(cx.observe(&rules, |_, _, cx| cx.notify()));
+        }
         // R-MON-08 / R-UI-02: follow light/dark and accent changes.
         subs.push(cx.observe_window_appearance(window, move |_, _, cx| {
             theme::refresh(appearance.as_ref(), cx);
@@ -1074,7 +1078,92 @@ impl MonitorWindow {
             })
     }
 
-    fn render_inspector(&self, t: &Theme) -> impl IntoElement {
+    /// R-RUI-05: the rules that match the selected connection; a click opens one in the
+    /// Rules window.
+    fn render_matching_rules(&self, t: &Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let model = crate::rules::RulesModel::try_get(cx)?;
+        let conn = self.vm.selected_connection()?;
+        let flow = crate::rules::matching::flow_for(conn);
+        let found = crate::rules::matching::matching_rules(
+            model.read(cx).library(),
+            &flow,
+            crate::rules::now(),
+        );
+        let p = &t.palette;
+        let mut list = div()
+            .debug_selector(|| "inspector-rules".into())
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .pb(px(t.spacing.m))
+            .child(
+                div()
+                    .text_size(px(t.typography.caption))
+                    .text_color(p.secondary_label)
+                    .child("Rules"),
+            );
+        if found.is_empty() {
+            list = list.child(
+                div()
+                    .text_color(p.tertiary_label)
+                    .child("No rule matches this connection."),
+            );
+        }
+        for (i, m) in found.into_iter().enumerate() {
+            let id = m.id;
+            let (verb, colour) = match m.action {
+                springtail_rules::model::Action::Allow => ("Allow", p.allow),
+                springtail_rules::model::Action::Deny => ("Deny", p.deny),
+            };
+            let state = if m.decides {
+                "Decides"
+            } else if !m.active {
+                "Off"
+            } else {
+                ""
+            };
+            list = list.child(
+                div()
+                    .id(("inspector-rule", id.0))
+                    .role(Role::Button)
+                    .aria_label(SharedString::from(format!(
+                        "{verb} {}. Open in Rules",
+                        m.summary
+                    )))
+                    .debug_selector(move || format!("inspector-rule-{i}"))
+                    .flex()
+                    .items_center()
+                    .gap(px(t.spacing.s))
+                    .px(px(t.spacing.xs))
+                    .py(px(2.))
+                    .rounded(px(t.radius.control))
+                    .hover(|d| d.bg(p.separator))
+                    .when(!m.active, |d| d.opacity(0.55))
+                    .on_click(cx.listener(move |_, _, _, cx| crate::rules::reveal_rule(id, cx)))
+                    .child(div().w(px(36.)).flex_none().text_color(colour).child(verb))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(SharedString::from(m.summary)),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(t.typography.caption))
+                            .text_color(p.secondary_label)
+                            .child(state),
+                    ),
+            );
+        }
+        Some(list.into_any_element())
+    }
+
+    fn render_inspector(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let rules = self.render_matching_rules(t, cx);
         let p = &t.palette;
         let content = match self.vm.inspector() {
             Some(insp) => div()
@@ -1093,6 +1182,7 @@ impl MonitorWindow {
                         .text_color(p.secondary_label)
                         .child(insp.subtitle),
                 )
+                .when_some(rules, |d, r| d.child(r))
                 .children(insp.fields.into_iter().map(|(label, value)| {
                     div()
                         .flex()
@@ -1251,7 +1341,9 @@ impl Render for MonitorWindow {
                         d.child(self.render_sidebar(focused == Some(Pane::Sidebar), &t, cx))
                     })
                     .child(self.render_list(focused == Some(Pane::List), &t, cx))
-                    .when(self.show_inspector, |d| d.child(self.render_inspector(&t))),
+                    .when(self.show_inspector, |d| {
+                        d.child(self.render_inspector(&t, cx))
+                    }),
             )
     }
 }
