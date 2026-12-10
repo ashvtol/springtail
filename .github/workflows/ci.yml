@@ -47,6 +47,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: vendor/sniffnet }
       - run: sudo apt-get update && sudo apt-get install -y libpcap-dev libasound2-dev libfontconfig1-dev
+      # The fork's latency tests ping loopback through unprivileged ICMP sockets, which Linux
+      # only allows for groups in this range (empty on GitHub's runners).
+      - run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
       # services.txt is nmap-derived (not MIT/Apache), so it isn't in this repo; fetch it from the
       # pinned upstream commit just to build the fork (see vendor/UPSTREAM.md).
       - run: curl -fsSL -o resources/services/services.txt https://raw.githubusercontent.com/GyulyVGC/sniffnet/92eeafe66747ee7e20247912891a5df01a442ddc/resources/services/services.txt
