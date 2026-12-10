@@ -12,7 +12,15 @@ pub const APP_NAME: &str = "Springtail";
 
 /// Standard macOS window with traffic lights over a unified toolbar (R-UI-03).
 pub fn main_window_options(cx: &App) -> WindowOptions {
-    let bounds = Bounds::centered(None, size(px(1180.), px(740.)), cx);
+    let min = size(px(760.), px(420.));
+    // R-UI-11: reopen where the user left it, if that's still on a screen.
+    let displays: Vec<_> = cx.displays().iter().map(|d| d.bounds()).collect();
+    let bounds = crate::window_state::restore_bounds(
+        crate::window_state::SavedLayout::current(cx).bounds,
+        &displays,
+        min,
+    )
+    .unwrap_or_else(|| Bounds::centered(None, size(px(1180.), px(740.)), cx));
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions {
@@ -20,7 +28,7 @@ pub fn main_window_options(cx: &App) -> WindowOptions {
             appears_transparent: true,
             traffic_light_position: Some(point(px(18.), px(18.))),
         }),
-        window_min_size: Some(size(px(760.), px(420.))),
+        window_min_size: Some(min),
         ..Default::default()
     }
 }

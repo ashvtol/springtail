@@ -10,3 +10,4 @@ pub mod menus;
 pub mod monitor;
 pub mod status_item;
 pub mod theme;
+pub mod window_state;

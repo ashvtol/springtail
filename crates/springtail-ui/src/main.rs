@@ -40,6 +40,13 @@ fn main() {
             ["--pcap", path, ..] => capture::start_file(std::path::Path::new(path), vec![]),
             _ => capture::start_live(None),
         };
+        // Screenshot runs start from the default layout and save nothing.
+        if std::env::var("SPRINGTAIL_SCREENSHOT").is_err() {
+            springtail_ui::window_state::SavedLayout::install(
+                springtail_ui::window_state::LayoutStateFile::default_location(),
+                cx,
+            );
+        }
         let window = open_main_window(feed, appearance, cx);
         #[cfg(feature = "dev-screenshot")]
         if let Ok(path) = std::env::var("SPRINGTAIL_SCREENSHOT")

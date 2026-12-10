@@ -9,6 +9,7 @@ use crate::menus::{Find, ToggleHistory, ToggleInspector, ToggleMap, ToggleSideba
 use crate::monitor::history_view::{HistoryFeed, HistoryPanel};
 use crate::monitor::map::{LatLon, MapModel, World, system_home};
 use crate::theme::{self, SYSTEM_FONT, SystemAppearance, Theme, theme};
+use crate::window_state::{SavedBounds, SavedLayout};
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, IntoElement, KeyBinding, ParentElement,
     PathBuilder, Render, Role, ScrollStrategy, SharedString, Styled, UniformListScrollHandle,
@@ -92,6 +93,13 @@ impl MonitorWindow {
                 cx.notify();
             }),
         ];
+        // R-UI-11: remember the window's frame.
+        subs.push(cx.observe_window_bounds(window, |_, window, cx| {
+            if let gpui::WindowBounds::Windowed(b) = window.window_bounds() {
+                let saved = SavedBounds::from_bounds(b);
+                SavedLayout::update(cx, |l| l.bounds = Some(saved));
+            }
+        }));
         // R-MON-08 / R-UI-02: follow light/dark and accent changes.
         subs.push(cx.observe_window_appearance(window, move |_, _, cx| {
             theme::refresh(appearance.as_ref(), cx);
@@ -112,20 +120,30 @@ impl MonitorWindow {
         }
         let list_focus = cx.focus_handle();
         list_focus.focus(window, cx);
+        // R-UI-11: open with the saved sidebar choice and panels.
+        let saved = SavedLayout::current(cx);
+        let mut vm = MonitorViewModel::new(favourites);
+        vm.select_sidebar(saved.sidebar);
+        let history_feed = feed.history;
+        let history = saved.show_history.then(|| {
+            let feed = history_feed.clone();
+            let tz = jiff::tz::TimeZone::system();
+            cx.new(|cx| HistoryPanel::new(feed, tz, cx))
+        });
         Self {
-            vm: MonitorViewModel::new(favourites),
+            vm,
             feed: feed.snapshots,
             status: feed.status,
             favourites_file: feed.favourites_file,
             search,
             list_focus,
             scroll: UniformListScrollHandle::new(),
-            show_sidebar: true,
-            show_inspector: true,
-            history_feed: feed.history,
-            history: None,
-            show_map: false,
-            home: None,
+            show_sidebar: saved.show_sidebar,
+            show_inspector: saved.show_inspector,
+            history_feed,
+            history,
+            show_map: saved.show_map,
+            home: saved.show_map.then(system_home),
             _subscriptions: subs,
         }
     }
@@ -154,6 +172,7 @@ impl MonitorWindow {
             let tz = jiff::tz::TimeZone::system();
             self.history = Some(cx.new(|cx| HistoryPanel::new(feed, tz, cx)));
         }
+        self.save_layout(cx);
         cx.notify();
     }
 
@@ -162,7 +181,40 @@ impl MonitorWindow {
         if self.show_map && self.home.is_none() {
             self.home = Some(system_home());
         }
+        self.save_layout(cx);
         cx.notify();
+    }
+
+    pub fn toggle_inspector(&mut self, cx: &mut Context<Self>) {
+        self.show_inspector = !self.show_inspector;
+        self.save_layout(cx);
+        cx.notify();
+    }
+
+    pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        self.show_sidebar = !self.show_sidebar;
+        self.save_layout(cx);
+        cx.notify();
+    }
+
+    pub fn select_sidebar(&mut self, item: SidebarItem, cx: &mut Context<Self>) {
+        self.vm.select_sidebar(item);
+        self.save_layout(cx);
+        cx.notify();
+    }
+
+    /// R-UI-11: records what's shown, so the next launch opens the same way.
+    fn save_layout(&self, cx: &mut Context<Self>) {
+        let (sidebar, show_sidebar, show_inspector) =
+            (self.vm.sidebar(), self.show_sidebar, self.show_inspector);
+        let (show_history, show_map) = (self.history.is_some(), self.show_map);
+        SavedLayout::update(cx, |l| {
+            l.sidebar = sidebar;
+            l.show_sidebar = show_sidebar;
+            l.show_inspector = show_inspector;
+            l.show_history = show_history;
+            l.show_map = show_map;
+        });
     }
 
     /// What the map shows for the current list and selection (R-MAP-01, R-MAP-02).
@@ -353,10 +405,7 @@ impl MonitorWindow {
                         p.secondary_label
                     })
                     .hover(|s| s.bg(p.separator))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.show_inspector = !this.show_inspector;
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_inspector(cx)))
                     .child("ⓘ"),
             )
     }
@@ -408,10 +457,7 @@ impl MonitorWindow {
                     .rounded(px(t.radius.control))
                     .when(selected, |d| d.bg(p.accent.with_alpha(0.22)))
                     .hover(|s| s.bg(p.separator))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.vm.select_sidebar(item);
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| this.select_sidebar(item, cx)))
                     .child(
                         div()
                             .w(px(16.))
@@ -750,16 +796,10 @@ impl Render for MonitorWindow {
         div()
             .id("monitor-window")
             .key_context("Monitor")
-            .on_action(cx.listener(|this, _: &ToggleInspector, _, cx| {
-                this.show_inspector = !this.show_inspector;
-                cx.notify();
-            }))
+            .on_action(cx.listener(|this, _: &ToggleInspector, _, cx| this.toggle_inspector(cx)))
             .on_action(cx.listener(|this, _: &ToggleHistory, _, cx| this.toggle_history(cx)))
             .on_action(cx.listener(|this, _: &ToggleMap, _, cx| this.toggle_map(cx)))
-            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
-                this.show_sidebar = !this.show_sidebar;
-                cx.notify();
-            }))
+            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
             .on_action(cx.listener(|this, _: &Find, window, cx| {
                 let focus = this.search.read(cx).focus_handle(cx);
                 focus.focus(window, cx);
