@@ -77,6 +77,9 @@ pub struct MonitorWindow {
     search: Entity<SearchField>,
     list_focus: FocusHandle,
     sidebar_focus: FocusHandle,
+    /// The AppKit material behind the sidebar (R-UI-03, R-UI-06), made on first use.
+    sidebar_backdrop: Option<gpui::NativeView>,
+    backdrop_tried: bool,
     scroll: UniformListScrollHandle,
     show_sidebar: bool,
     show_inspector: bool,
@@ -156,6 +159,8 @@ impl MonitorWindow {
             search,
             list_focus,
             sidebar_focus: cx.focus_handle(),
+            sidebar_backdrop: None,
+            backdrop_tried: false,
             scroll: UniformListScrollHandle::new(),
             show_sidebar: saved.show_sidebar,
             show_inspector: saved.show_inspector,
@@ -643,10 +648,15 @@ impl MonitorWindow {
     fn render_sidebar(&self, focused: bool, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let p = &t.palette;
         let current = self.vm.sidebar();
-        let bg = if t.translucent_materials {
-            p.sidebar_background.with_alpha(0.92)
+        // R-UI-03 / R-UI-06: the system material shows through when there is one.
+        let backdrop = self
+            .sidebar_backdrop
+            .clone()
+            .filter(|_| t.translucent_materials);
+        let bg = if backdrop.is_some() {
+            gpui::transparent_black()
         } else {
-            p.sidebar_background
+            p.sidebar_background.into()
         };
         div()
             .id("sidebar")
@@ -662,6 +672,9 @@ impl MonitorWindow {
             .flex_none()
             .h_full()
             .bg(bg)
+            .when_some(backdrop, |d, view| {
+                d.child(div().absolute().inset_0().child(view))
+            })
             .border_r_1()
             .border_color(p.separator)
             .pt(px(t.spacing.s))
@@ -1114,6 +1127,17 @@ impl Focusable for MonitorWindow {
 impl Render for MonitorWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.focused_pane(window, cx);
+        if !self.backdrop_tried && self.show_sidebar {
+            self.backdrop_tried = true;
+            let material = crate::material::sidebar_material(
+                theme(cx).translucent_materials,
+                crate::material::glass_available(),
+            );
+            self.sidebar_backdrop = crate::material::sidebar_backdrop(material, window, cx);
+            if let Some(view) = &self.sidebar_backdrop {
+                view.set_background(theme(cx).palette.sidebar_background, cx);
+            }
+        }
         let t = theme(cx).clone();
         let p = t.palette.clone();
         div()

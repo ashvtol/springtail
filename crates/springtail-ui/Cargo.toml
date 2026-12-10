@@ -29,7 +29,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 objc2 = "0.6"
 raw-window-handle = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSString", "NSThread", "NSGeometry", "NSArray", "NSURL", "NSData", "NSDictionary"] }
-objc2-app-kit = { version = "0.3", features = ["NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSResponder", "NSImage", "NSCell", "NSButtonCell", "NSActionCell", "NSWindow", "NSGraphics", "NSColor", "NSColorSpace", "NSAppearance", "NSWorkspace", "NSMenu", "NSMenuItem", "NSEvent", "NSBitmapImageRep", "NSImageRep", "NSGraphicsContext", "objc2-core-foundation"] }
+objc2-app-kit = { version = "0.3", features = ["NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSResponder", "NSImage", "NSCell", "NSButtonCell", "NSActionCell", "NSWindow", "NSGraphics", "NSColor", "NSColorSpace", "NSAppearance", "NSWorkspace", "NSMenu", "NSMenuItem", "NSEvent", "NSBitmapImageRep", "NSImageRep", "NSGraphicsContext", "NSVisualEffectView", "NSGlassEffectView", "objc2-core-foundation"] }
 
 [dev-dependencies]
 tempfile.workspace = true
