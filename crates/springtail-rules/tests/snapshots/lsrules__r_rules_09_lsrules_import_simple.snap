@@ -1,0 +1,33 @@
+---
+source: crates/springtail-rules/tests/lsrules.rs
+expression: "load(include_str!(\"fixtures/simple.lsrules\"))"
+---
+{
+  "name": "Editor updates",
+  "description": "Lets the editor check for updates.",
+  "rules": [
+    {
+      "id": 1,
+      "action": "allow",
+      "process": {
+        "path": "/Applications/Editor.app/Contents/MacOS/Editor"
+      },
+      "direction": "out",
+      "remote": {
+        "host": "updates.editor.example"
+      },
+      "ports": "any",
+      "protocol": "any",
+      "enabled": true,
+      "lifetime": "forever"
+    }
+  ],
+  "denied": {
+    "domains": [],
+    "hosts": [],
+    "addresses": [],
+    "notes": null
+  },
+  "skipped": [],
+  "warnings": []
+}

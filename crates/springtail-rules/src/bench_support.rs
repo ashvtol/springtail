@@ -39,7 +39,10 @@ pub fn large_ruleset() -> Ruleset {
                 Process::Path(app(i % APPS))
             };
             let (remote, ports) = match i % 5 {
-                0 => (Remote::Domain(format!("d{i}.example{}.com", i % 50)), Ports::Any),
+                0 => (
+                    Remote::Domain(format!("d{i}.example{}.com", i % 50)),
+                    Ports::Any,
+                ),
                 1 => (Remote::Host(format!("h{i}.site.net")), Ports::Single(443)),
                 2 => (Remote::Ip(v4(i)), Ports::Any),
                 3 => (
@@ -50,7 +53,11 @@ pub fn large_ruleset() -> Ruleset {
             };
             Rule {
                 id: RuleId(i as u64 + 1),
-                action: if i % 3 == 0 { Action::Deny } else { Action::Allow },
+                action: if i % 3 == 0 {
+                    Action::Deny
+                } else {
+                    Action::Allow
+                },
                 process,
                 direction: Direction::Out,
                 remote,
@@ -78,7 +85,13 @@ pub fn large_blocklist() -> Blocklist {
     let mut ips = String::with_capacity((BLOCKLIST_ENTRIES - domains_n) * 16);
     for i in 0..BLOCKLIST_ENTRIES - domains_n {
         let n = i as u32;
-        let _ = writeln!(ips, "100.{}.{}.{}", (n >> 16) as u8, (n >> 8) as u8, n as u8);
+        let _ = writeln!(
+            ips,
+            "100.{}.{}.{}",
+            (n >> 16) as u8,
+            (n >> 8) as u8,
+            n as u8
+        );
     }
     Blocklist {
         name: "large".into(),
@@ -95,11 +108,19 @@ pub fn flows(n: usize) -> Vec<Flow> {
             // Rule `i` has kind `i % 5`; pick one of the kind this case targets.
             let i = (k * 7_919) % (RULES / 5) * 5 + case.min(4);
             let (host, ip, port) = match case {
-                0 => (Some(format!("x.d{i}.example{}.com", i % 50)), v4(i + 1), 443),
+                0 => (
+                    Some(format!("x.d{i}.example{}.com", i % 50)),
+                    v4(i + 1),
+                    443,
+                ),
                 1 => (Some(format!("h{i}.site.net")), v4(i + 1), 443),
                 2 => (None, v4(i), 80),
                 3 => (Some(format!("blk{k}.ads{}.net", k % 1_000)), v4(i + 3), 443),
-                4 => (None, IpAddr::V4(Ipv4Addr::new(100, 0, (k >> 8) as u8, k as u8)), 443),
+                4 => (
+                    None,
+                    IpAddr::V4(Ipv4Addr::new(100, 0, (k >> 8) as u8, k as u8)),
+                    443,
+                ),
                 // Any-remote rules only cover ports 5000-5999.
                 _ => (Some(format!("nothing{k}.org")), v4(i + 2), 4_999),
             };

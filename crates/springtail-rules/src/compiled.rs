@@ -30,7 +30,10 @@ impl ByProcess {
         match process {
             Process::Path(p) => self.path.entry(p.clone()).or_default().push(i),
             Process::Signed { signing_id, .. } => {
-                self.signing_id.entry(signing_id.clone()).or_default().push(i);
+                self.signing_id
+                    .entry(signing_id.clone())
+                    .or_default()
+                    .push(i);
             }
             Process::Any | Process::Group(_) => self.other.push(i),
         }
@@ -38,10 +41,7 @@ impl ByProcess {
 
     fn candidates<'a>(&'a self, app: &AppIdentity) -> impl Iterator<Item = Idx> + 'a {
         let by_path = self.path.get(&app.path);
-        let by_sig = app
-            .signing_id
-            .as_ref()
-            .and_then(|s| self.signing_id.get(s));
+        let by_sig = app.signing_id.as_ref().and_then(|s| self.signing_id.get(s));
         by_path
             .into_iter()
             .chain(by_sig)

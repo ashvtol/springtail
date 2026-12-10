@@ -1,0 +1,13 @@
+{
+  "name": "Mixed",
+  "rules": [
+    {"action": "deny", "process": "identifier.TEAM123/com.example.chat", "remote-domains": ["chat.example", "cdn.chat.example"], "ports": "20-30, 80, 443", "protocol": "6", "notes": "two domains times three port entries"},
+    {"action": "allow", "process": "any", "remote": "local-net", "direction": "incoming", "disabled": true},
+    {"action": "allow", "process": "/usr/sbin/ntpd", "remote-addresses": "192.0.2.1, 2001:db8::/32", "protocol": "udp", "priority": "high"},
+    {"action": "deny", "process": "any", "remote": "any", "protocol": "icmp"},
+    {"process": "/usr/bin/ssh", "remote": "any"},
+    {"action": "allow", "process": "/Applications/Terminal.app/Contents/MacOS/Terminal", "via": "/sbin/ping", "remote": "any"},
+    {"action": "allow", "process": "any", "remote": "bonjour"},
+    {"action": "deny", "process": "any", "remote-hosts": "x.example", "protocol": "47"}
+  ]
+}

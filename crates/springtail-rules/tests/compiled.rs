@@ -103,7 +103,13 @@ fn r_rules_11_blocklist_denies_unmatched_flows() {
 #[test]
 fn r_rules_11_any_user_rule_beats_blocklist() {
     let e = engine(
-        vec![rule(1, Action::Allow, Process::Any, Remote::Any, Ports::Any)],
+        vec![rule(
+            1,
+            Action::Allow,
+            Process::Any,
+            Remote::Any,
+            Ports::Any,
+        )],
         Mode::Alert,
     );
     e.set_blocklists(vec![blocklist("ads", "", "tracker.net")]);
@@ -147,7 +153,10 @@ proptest! {
 /// R-RULES-08: p99 evaluation time stays under 50 µs with 10,000 rules and a 1,000,000-entry
 /// blocklist. Timing is only meaningful in an optimised build, so this runs with `--release`.
 #[test]
-#[cfg_attr(debug_assertions, ignore = "timing budget: run with cargo test --release")]
+#[cfg_attr(
+    debug_assertions,
+    ignore = "timing budget: run with cargo test --release"
+)]
 fn r_rules_08_eval_latency_budget() {
     let (e, flows) = springtail_rules::bench_support::large_engine();
     let mut times = Vec::with_capacity(flows.len() * 5);
@@ -167,7 +176,10 @@ fn r_rules_08_eval_latency_budget() {
 /// R-RULES-08: the latency workload exercises every path (rule hit, blocklist hit, default),
 /// so the budget above is not measured on one easy case.
 #[test]
-#[cfg_attr(debug_assertions, ignore = "builds a 1M-entry blocklist: run with cargo test --release")]
+#[cfg_attr(
+    debug_assertions,
+    ignore = "builds a 1M-entry blocklist: run with cargo test --release"
+)]
 fn r_rules_08_latency_workload_covers_all_paths() {
     let (e, flows) = springtail_rules::bench_support::large_engine();
     let (mut rule, mut list, mut default) = (0, 0, 0);

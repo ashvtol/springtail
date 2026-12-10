@@ -1,0 +1,11 @@
+{
+  "name": "Editor updates",
+  "description": "Lets the editor check for updates.",
+  "rules": [
+    {
+      "action": "allow",
+      "process": "/Applications/Editor.app/Contents/MacOS/Editor",
+      "remote-hosts": "updates.editor.example"
+    }
+  ]
+}

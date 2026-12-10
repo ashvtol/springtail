@@ -137,7 +137,11 @@ fn r_rules_05_domain_matching(#[case] host: &str, #[case] matches: bool) {
         &ctx(Mode::Alert),
         &flow("a", Some(host), "1.1.1.1", 443),
     );
-    assert_eq!(v.decided_by == DecidedBy::Rule(RuleId(1)), matches, "{host}");
+    assert_eq!(
+        v.decided_by == DecidedBy::Rule(RuleId(1)),
+        matches,
+        "{host}"
+    );
 }
 
 fn modes() -> impl Strategy<Value = Mode> {

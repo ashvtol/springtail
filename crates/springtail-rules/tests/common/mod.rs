@@ -26,11 +26,18 @@ pub fn arb_remote() -> impl Strategy<Value = Remote> {
         Just(Remote::Any),
         Just(Remote::LocalNetwork),
         "[ab]".prop_map(|s| Remote::Host(format!("{s}.example.com"))),
-        prop_oneof![Just("example.com"), Just("a.example.com"), Just("other.org")]
-            .prop_map(|s| Remote::Domain(s.into())),
+        prop_oneof![
+            Just("example.com"),
+            Just("a.example.com"),
+            Just("other.org")
+        ]
+        .prop_map(|s| Remote::Domain(s.into())),
         (0u8..4).prop_map(|n| Remote::Ip(format!("10.0.0.{n}").parse().expect("ip"))),
         (8u8..=32).prop_map(|len| Remote::Cidr(
-            format!("10.0.0.0/{len}").parse::<ipnet::IpNet>().expect("net").trunc()
+            format!("10.0.0.0/{len}")
+                .parse::<ipnet::IpNet>()
+                .expect("net")
+                .trunc()
         )),
     ]
 }
@@ -47,7 +54,11 @@ pub fn arb_rule(id: u64) -> impl Strategy<Value = Rule> {
     (
         arb_action(),
         arb_process(),
-        prop_oneof![Just(Direction::Out), Just(Direction::In), Just(Direction::Both)],
+        prop_oneof![
+            Just(Direction::Out),
+            Just(Direction::In),
+            Just(Direction::Both)
+        ],
         arb_remote(),
         arb_ports(),
         prop_oneof![
@@ -59,18 +70,20 @@ pub fn arb_rule(id: u64) -> impl Strategy<Value = Rule> {
         any::<bool>(),
         proptest::option::of("[a-z]{0,4}"),
     )
-        .prop_map(move |(action, process, direction, remote, ports, protocol, enabled, note)| Rule {
-            id: RuleId(id),
-            action,
-            process,
-            direction,
-            remote,
-            ports,
-            protocol,
-            enabled,
-            lifetime: Lifetime::Forever,
-            note,
-        })
+        .prop_map(
+            move |(action, process, direction, remote, ports, protocol, enabled, note)| Rule {
+                id: RuleId(id),
+                action,
+                process,
+                direction,
+                remote,
+                ports,
+                protocol,
+                enabled,
+                lifetime: Lifetime::Forever,
+                note,
+            },
+        )
 }
 
 pub fn arb_rules(max: usize) -> impl Strategy<Value = Vec<Rule>> {

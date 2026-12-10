@@ -1,0 +1,221 @@
+---
+source: crates/springtail-rules/tests/lsrules.rs
+expression: imported
+---
+{
+  "name": "Mixed",
+  "description": null,
+  "rules": [
+    {
+      "id": 1,
+      "action": "deny",
+      "process": {
+        "signed": {
+          "signing_id": "com.example.chat",
+          "team_id": "TEAM123"
+        }
+      },
+      "direction": "out",
+      "remote": {
+        "domain": "chat.example"
+      },
+      "ports": {
+        "range": [
+          20,
+          30
+        ]
+      },
+      "protocol": "tcp",
+      "enabled": true,
+      "lifetime": "forever",
+      "note": "two domains times three port entries"
+    },
+    {
+      "id": 2,
+      "action": "deny",
+      "process": {
+        "signed": {
+          "signing_id": "com.example.chat",
+          "team_id": "TEAM123"
+        }
+      },
+      "direction": "out",
+      "remote": {
+        "domain": "chat.example"
+      },
+      "ports": {
+        "single": 80
+      },
+      "protocol": "tcp",
+      "enabled": true,
+      "lifetime": "forever",
+      "note": "two domains times three port entries"
+    },
+    {
+      "id": 3,
+      "action": "deny",
+      "process": {
+        "signed": {
+          "signing_id": "com.example.chat",
+          "team_id": "TEAM123"
+        }
+      },
+      "direction": "out",
+      "remote": {
+        "domain": "chat.example"
+      },
+      "ports": {
+        "single": 443
+      },
+      "protocol": "tcp",
+      "enabled": true,
+      "lifetime": "forever",
+      "note": "two domains times three port entries"
+    },
+    {
+      "id": 4,
+      "action": "deny",
+      "process": {
+        "signed": {
+          "signing_id": "com.example.chat",
+          "team_id": "TEAM123"
+        }
+      },
+      "direction": "out",
+      "remote": {
+        "domain": "cdn.chat.example"
+      },
+      "ports": {
+        "range": [
+          20,
+          30
+        ]
+      },
+      "protocol": "tcp",
+      "enabled": true,
+      "lifetime": "forever",
+      "note": "two domains times three port entries"
+    },
+    {
+      "id": 5,
+      "action": "deny",
+      "process": {
+        "signed": {
+          "signing_id": "com.example.chat",
+          "team_id": "TEAM123"
+        }
+      },
+      "direction": "out",
+      "remote": {
+        "domain": "cdn.chat.example"
+      },
+      "ports": {
+        "single": 80
+      },
+      "protocol": "tcp",
+      "enabled": true,
+      "lifetime": "forever",
+      "note": "two domains times three port entries"
+    },
+    {
+      "id": 6,
+      "action": "deny",
+      "process": {
+        "signed": {
+          "signing_id": "com.example.chat",
+          "team_id": "TEAM123"
+        }
+      },
+      "direction": "out",
+      "remote": {
+        "domain": "cdn.chat.example"
+      },
+      "ports": {
+        "single": 443
+      },
+      "protocol": "tcp",
+      "enabled": true,
+      "lifetime": "forever",
+      "note": "two domains times three port entries"
+    },
+    {
+      "id": 7,
+      "action": "allow",
+      "process": "any",
+      "direction": "in",
+      "remote": "local_network",
+      "ports": "any",
+      "protocol": "any",
+      "enabled": false,
+      "lifetime": "forever"
+    },
+    {
+      "id": 8,
+      "action": "allow",
+      "process": {
+        "path": "/usr/sbin/ntpd"
+      },
+      "direction": "out",
+      "remote": {
+        "ip": "192.0.2.1"
+      },
+      "ports": "any",
+      "protocol": "udp",
+      "enabled": true,
+      "lifetime": "forever"
+    },
+    {
+      "id": 9,
+      "action": "allow",
+      "process": {
+        "path": "/usr/sbin/ntpd"
+      },
+      "direction": "out",
+      "remote": {
+        "cidr": "2001:db8::/32"
+      },
+      "ports": "any",
+      "protocol": "udp",
+      "enabled": true,
+      "lifetime": "forever"
+    },
+    {
+      "id": 10,
+      "action": "deny",
+      "process": "any",
+      "direction": "out",
+      "remote": "any",
+      "ports": "any",
+      "protocol": "icmp",
+      "enabled": true,
+      "lifetime": "forever"
+    }
+  ],
+  "denied": {
+    "domains": [],
+    "hosts": [],
+    "addresses": [],
+    "notes": null
+  },
+  "skipped": [
+    {
+      "index": 4,
+      "reason": "action \"ask\" has no Springtail rule equivalent"
+    },
+    {
+      "index": 5,
+      "reason": "\"via\" (helper process) rules are not supported"
+    },
+    {
+      "index": 6,
+      "reason": "remote \"bonjour\" is not supported"
+    },
+    {
+      "index": 7,
+      "reason": "protocol \"47\" is not supported"
+    }
+  ],
+  "warnings": [
+    "rule 2: \"priority\": \"high\" is not supported; imported at normal precedence"
+  ]
+}

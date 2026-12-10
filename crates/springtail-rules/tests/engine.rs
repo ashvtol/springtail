@@ -29,7 +29,11 @@ fn r_rules_06_expiry_time_passes() {
     let f = flow("a", None, "1.1.1.1", 443);
     assert_eq!(engine.evaluate(&f).outcome, Outcome::Deny);
     clock.set(2_000);
-    assert_eq!(engine.evaluate(&f).outcome, Outcome::Deny, "still valid at expiry");
+    assert_eq!(
+        engine.evaluate(&f).outcome,
+        Outcome::Deny,
+        "still valid at expiry"
+    );
     clock.set(2_001);
     assert_eq!(engine.evaluate(&f).decided_by, DecidedBy::Default);
 }

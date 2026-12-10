@@ -1,0 +1,8 @@
+{
+  "name": "Trackers",
+  "description": "Short-form blocklist.",
+  "denied-remote-domains": ["tracker.example", "ads.example.net"],
+  "denied-remote-hosts": ["pixel.example.org"],
+  "denied-remote-addresses": ["203.0.113.7", "198.51.100.0/24", "192.0.2.10-192.0.2.13"],
+  "denied-remote-notes": "Blocked: %REMOTE%"
+}
