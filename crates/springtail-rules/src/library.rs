@@ -76,6 +76,78 @@ impl Download {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct BlocklistId(pub u64);
+
+/// What a blocklist's lines name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlocklistFormat {
+    /// Hosts files, plain domain lists, AdGuard `||domain^` lines.
+    Domains,
+    /// IP addresses and CIDR ranges.
+    Ips,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlocklistSource {
+    /// From the built-in catalogue, by key.
+    Catalogue(String),
+    /// A URL the user added.
+    Url,
+    /// A file on this Mac, read again on each refresh.
+    File(PathBuf),
+}
+
+/// A line of a blocklist that couldn't be read (R-BLK-02).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BadLine {
+    pub line: usize,
+    pub text: String,
+}
+
+/// A blocklist the user has added, and how its last download went (R-BLK-02..04).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlocklistEntry {
+    pub id: BlocklistId,
+    pub name: String,
+    pub source: BlocklistSource,
+    /// For downloaded lists: URL, schedule and HTTP validators.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download: Option<Download>,
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licence: Option<String>,
+    /// Known once a copy has been read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<BlocklistFormat>,
+    /// Entries in the kept copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entries: Option<usize>,
+    /// The first invalid lines of the kept copy (at most [`BlocklistEntry::MAX_BAD_LINES`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub invalid: Vec<BadLine>,
+    #[serde(default)]
+    pub invalid_count: usize,
+    /// Why the last refresh failed (files: why they couldn't be read).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// Files: when the copy was last read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<Timestamp>,
+}
+
+impl BlocklistEntry {
+    pub const MAX_BAD_LINES: usize = 100;
+
+    /// The file name of the kept copy.
+    pub fn copy_name(&self) -> String {
+        format!("blocklist-{}.txt", self.id.0)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GroupSource {
@@ -143,6 +215,8 @@ pub struct Library {
     /// When each rule was last created or edited (the "recently changed" filter).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     changed: BTreeMap<RuleId, Timestamp>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    blocklists: Vec<BlocklistEntry>,
 }
 
 impl Default for Library {
@@ -164,6 +238,7 @@ impl Default for Library {
             active: ProfileId(1),
             app_groups: BTreeMap::new(),
             changed: BTreeMap::new(),
+            blocklists: Vec::new(),
         }
     }
 }
@@ -418,6 +493,46 @@ impl Library {
     pub fn set_mode(&mut self, id: ProfileId, mode: Mode) -> Result<(), LibraryError> {
         self.profile_mut(id).ok_or(LibraryError::NoProfile)?.mode = mode;
         Ok(())
+    }
+
+    // ---- blocklists ----
+
+    pub fn blocklists(&self) -> &[BlocklistEntry] {
+        &self.blocklists
+    }
+
+    pub fn blocklist(&self, id: BlocklistId) -> Option<&BlocklistEntry> {
+        self.blocklists.iter().find(|b| b.id == id)
+    }
+
+    pub fn blocklist_mut(&mut self, id: BlocklistId) -> Option<&mut BlocklistEntry> {
+        self.blocklists.iter_mut().find(|b| b.id == id)
+    }
+
+    /// Adds a blocklist under a fresh ID, which it returns.
+    pub fn add_blocklist(&mut self, mut entry: BlocklistEntry) -> BlocklistId {
+        entry.id = BlocklistId(self.blocklists.iter().map(|b| b.id.0).max().unwrap_or(0) + 1);
+        let id = entry.id;
+        self.blocklists.push(entry);
+        id
+    }
+
+    pub fn remove_blocklist(&mut self, id: BlocklistId) -> Option<BlocklistEntry> {
+        let i = self.blocklists.iter().position(|b| b.id == id)?;
+        Some(self.blocklists.remove(i))
+    }
+
+    pub fn set_blocklist_enabled(&mut self, id: BlocklistId, on: bool) {
+        if let Some(b) = self.blocklist_mut(id) {
+            b.enabled = on;
+        }
+    }
+
+    /// How often a downloaded list is checked for a new version (R-BLK-03).
+    pub fn set_blocklist_refresh(&mut self, id: BlocklistId, refresh: Refresh) {
+        if let Some(d) = self.blocklist_mut(id).and_then(|b| b.download.as_mut()) {
+            d.refresh = refresh;
+        }
     }
 
     // ---- what the engine runs ----

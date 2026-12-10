@@ -9,4 +9,5 @@ pub mod library;
 pub mod lsrules;
 pub mod matcher;
 pub mod model;
+pub mod sync;
 pub mod text;

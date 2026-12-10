@@ -1,0 +1,65 @@
+{
+  "_comment": "Built-in blocklist catalogue (R-BLK-01). Only lists whose licence allows free use. approx_entries counted on 2026-12-10; the app shows the real count after each download.",
+  "lists": [
+    {
+      "key": "blp-ads",
+      "name": "Block List Project: Ads",
+      "categories": ["ads"],
+      "url": "https://blocklistproject.github.io/Lists/ads.txt",
+      "homepage": "https://github.com/blocklistproject/Lists",
+      "licence": "Unlicense",
+      "format": "domains",
+      "approx_entries": 235900
+    },
+    {
+      "key": "blp-tracking",
+      "name": "Block List Project: Tracking",
+      "categories": ["tracking"],
+      "url": "https://blocklistproject.github.io/Lists/tracking.txt",
+      "homepage": "https://github.com/blocklistproject/Lists",
+      "licence": "Unlicense",
+      "format": "domains",
+      "approx_entries": 143900
+    },
+    {
+      "key": "blp-malware",
+      "name": "Block List Project: Malware",
+      "categories": ["malware"],
+      "url": "https://blocklistproject.github.io/Lists/malware.txt",
+      "homepage": "https://github.com/blocklistproject/Lists",
+      "licence": "Unlicense",
+      "format": "domains",
+      "approx_entries": 2656400
+    },
+    {
+      "key": "blp-fraud",
+      "name": "Block List Project: Fraud",
+      "categories": ["fraud"],
+      "url": "https://blocklistproject.github.io/Lists/fraud.txt",
+      "homepage": "https://github.com/blocklistproject/Lists",
+      "licence": "Unlicense",
+      "format": "domains",
+      "approx_entries": 285200
+    },
+    {
+      "key": "stevenblack-unified",
+      "name": "StevenBlack Unified Hosts",
+      "categories": ["ads", "malware"],
+      "url": "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+      "homepage": "https://github.com/StevenBlack/hosts",
+      "licence": "MIT",
+      "format": "domains",
+      "approx_entries": 87700
+    },
+    {
+      "key": "feodo-c2",
+      "name": "Feodo Tracker: Botnet C2 IPs",
+      "categories": ["malware"],
+      "url": "https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt",
+      "homepage": "https://feodotracker.abuse.ch/blocklist/",
+      "licence": "CC0-1.0",
+      "format": "ips",
+      "approx_entries": 1
+    }
+  ]
+}
