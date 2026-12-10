@@ -26,6 +26,7 @@ fn r_fnd_03_main_window_opens(cx: &mut TestAppContext) {
 /// R-FND-04: clicking the status item opens the popover; clicking again closes it.
 #[gpui::test]
 fn r_fnd_04_status_item_toggles_popover(cx: &mut TestAppContext) {
+    cx.update(|cx| theme::install(&FakeSystemAppearance(Appearance::light()), cx));
     let mut item = FakeStatusItem::default();
     let center = cx.update(|cx| ControlCenter::start(&mut item, cx));
     assert_eq!(cx.windows().len(), 0);
@@ -39,4 +40,17 @@ fn r_fnd_04_status_item_toggles_popover(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!center.read_with(cx, |c, _| c.is_open()));
     assert_eq!(cx.windows().len(), 0);
+}
+
+/// R-FND-04 + R-UI-07: "Show Network Monitor" (⌘1, popover button) brings the monitor window forward.
+#[gpui::test]
+fn r_fnd_04_show_monitor_finds_window(cx: &mut TestAppContext) {
+    let fake = Rc::new(FakeSystemAppearance(Appearance::light()));
+    assert!(!cx.update(springtail_ui::app::show_monitor), "no window yet");
+    cx.update(|cx| {
+        theme::install(fake.as_ref(), cx);
+        open_main_window(MonitorFeed::default(), fake.clone(), cx).detach();
+    });
+    cx.run_until_parked();
+    assert!(cx.update(springtail_ui::app::show_monitor));
 }

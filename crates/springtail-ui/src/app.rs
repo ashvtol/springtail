@@ -36,3 +36,25 @@ pub fn open_main_window(
         cx.new(|cx| MonitorWindow::new(feed, appearance, window, cx))
     })
 }
+
+/// Brings the first Network Monitor window to the front. Returns false if none is open.
+pub fn show_monitor(cx: &mut App) -> bool {
+    let Some(handle) = cx
+        .windows()
+        .into_iter()
+        .find_map(|w| w.downcast::<crate::monitor::view::MonitorWindow>())
+    else {
+        return false;
+    };
+    cx.activate(true);
+    handle
+        .update(cx, |_, window, _| window.activate_window())
+        .is_ok()
+}
+
+/// Handles app-level window actions (Show Network Monitor).
+pub fn install_window_actions(cx: &mut App) {
+    cx.on_action(|_: &crate::menus::ShowMonitor, cx| {
+        show_monitor(cx);
+    });
+}

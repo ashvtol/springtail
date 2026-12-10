@@ -151,6 +151,7 @@ impl MonitorWindow {
 
     pub fn apply_snapshot(&mut self, snap: &CoreSnapshot, cx: &mut Context<Self>) {
         self.vm.apply_snapshot(snap);
+        crate::control_center::LiveTraffic::publish(snap, cx);
         cx.notify();
     }
 

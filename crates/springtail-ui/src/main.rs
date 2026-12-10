@@ -27,6 +27,7 @@ fn main() {
         theme::install(appearance.as_ref(), cx);
         springtail_ui::menus::install(cx);
         capture::install_file_actions(appearance.clone(), cx);
+        springtail_ui::app::install_window_actions(cx);
         cx.bind_keys(springtail_ui::monitor::view::key_bindings());
 
         let feed = match args

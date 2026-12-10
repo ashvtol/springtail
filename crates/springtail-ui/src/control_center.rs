@@ -1,18 +1,237 @@
-//! Menu bar popover (placeholder for the Control Center, R-FND-04).
+//! Menu bar popover: the first cut of the Control Center (R-FND-04, grows into the S6 widget grid).
 
+use crate::menus::ShowMonitor;
+use crate::monitor::inspector::{format_bytes, format_rate};
 use crate::status_item::{StatusItem, StatusItemEvent};
+use crate::theme::theme;
 use futures::StreamExt;
+use gpui::prelude::*;
 use gpui::{
-    App, AppContext, Bounds, Context, Entity, IntoElement, ParentElement, Point, Render, Styled,
-    Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, px, size,
+    App, AppContext, Bounds, Context, Entity, Global, IntoElement, ParentElement, Point, Render,
+    SharedString, Styled, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, px,
+    size,
 };
+use springtail_core::snapshot::CoreSnapshot;
+use std::collections::HashMap;
 
-/// Placeholder content of the popover; becomes the widget grid in S6.
-pub struct ControlCenterPopover;
+/// How many apps the popover lists.
+pub const TOP_APPS: usize = 5;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppUsage {
+    pub name: String,
+    /// Bytes in + out since capture started.
+    pub bytes: u64,
+}
+
+/// What the popover shows, derived from the newest snapshot.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ControlCenterSummary {
+    pub rate_in: f64,
+    pub rate_out: f64,
+    pub connections: usize,
+    pub top_apps: Vec<AppUsage>,
+}
+
+impl ControlCenterSummary {
+    pub fn from_snapshot(snap: Option<&CoreSnapshot>) -> Self {
+        let Some(snap) = snap else {
+            return Self::default();
+        };
+        let secs = (snap.delta_ms.max(1)) as f64 / 1000.0;
+        let mut by_app: HashMap<String, u64> = HashMap::new();
+        for c in &snap.connections {
+            let name = c
+                .app
+                .as_ref()
+                .map_or_else(|| "Unknown Process".to_owned(), |a| a.display_name.clone());
+            *by_app.entry(name).or_default() += c.traffic.bytes_in + c.traffic.bytes_out;
+        }
+        let mut top_apps: Vec<AppUsage> = by_app
+            .into_iter()
+            .map(|(name, bytes)| AppUsage { name, bytes })
+            .collect();
+        top_apps.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
+        top_apps.truncate(TOP_APPS);
+        Self {
+            rate_in: snap.delta.bytes_in as f64 / secs,
+            rate_out: snap.delta.bytes_out as f64 / secs,
+            connections: snap.connections.len(),
+            top_apps,
+        }
+    }
+}
+
+/// Newest traffic summary, shared app-wide so the popover can show it.
+#[derive(Default)]
+pub struct LiveTraffic(pub ControlCenterSummary);
+
+impl Global for LiveTraffic {}
+
+impl LiveTraffic {
+    pub fn publish(snap: &CoreSnapshot, cx: &mut App) {
+        cx.set_global(LiveTraffic(ControlCenterSummary::from_snapshot(Some(snap))));
+    }
+}
+
+pub struct ControlCenterPopover {
+    _observe: gpui::Subscription,
+}
+
+impl ControlCenterPopover {
+    fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            _observe: cx.observe_global::<LiveTraffic>(|_, cx| cx.notify()),
+        }
+    }
+}
 
 impl Render for ControlCenterPopover {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().p_4().child("Control Center")
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme(cx).clone();
+        let p = &t.palette;
+        let summary = cx
+            .try_global::<LiveTraffic>()
+            .map(|l| l.0.clone())
+            .unwrap_or_default();
+        let max = summary.top_apps.first().map_or(1, |a| a.bytes.max(1));
+        let section = |title: &'static str| {
+            div()
+                .text_size(px(t.typography.caption))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(p.secondary_label)
+                .child(title)
+        };
+        let rate = |arrow: &'static str, value: f64, color: crate::theme::Color| {
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .p(px(t.spacing.s))
+                .rounded(px(t.radius.panel))
+                .bg(p.content_background)
+                .child(
+                    div()
+                        .text_size(px(t.typography.caption))
+                        .text_color(color)
+                        .child(arrow),
+                )
+                .child(
+                    div()
+                        .text_size(px(t.typography.title))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .child(format_rate(value)),
+                )
+        };
+        let apps = if summary.top_apps.is_empty() {
+            div()
+                .text_color(p.secondary_label)
+                .child("Waiting for network activity…")
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(t.spacing.s))
+                .children(summary.top_apps.iter().map(|a| {
+                    let frac = a.bytes as f32 / max as f32;
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.))
+                        .child(
+                            div()
+                                .flex()
+                                .justify_between()
+                                .child(SharedString::from(a.name.clone()))
+                                .child(
+                                    div()
+                                        .text_color(p.secondary_label)
+                                        .child(format_bytes(a.bytes)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .h(px(4.))
+                                .w_full()
+                                .rounded(px(2.))
+                                .bg(p.separator)
+                                .child(
+                                    div()
+                                        .h_full()
+                                        .w(gpui::relative(frac.max(0.02)))
+                                        .rounded(px(2.))
+                                        .bg(p.accent),
+                                ),
+                        )
+                }))
+                .into_any_element()
+        };
+        div()
+            .id("control-center")
+            .debug_selector(|| "control-center".into())
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(px(t.spacing.m))
+            .p(px(t.spacing.l))
+            .bg(p.window_background)
+            .text_color(p.label)
+            .text_size(px(t.typography.body))
+            .font_family(crate::theme::SYSTEM_FONT)
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .items_baseline()
+                    .child(
+                        div()
+                            .text_size(px(t.typography.headline))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child("Springtail"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(t.typography.caption))
+                            .text_color(p.secondary_label)
+                            .child(SharedString::from(format!(
+                                "{} connections",
+                                summary.connections
+                            ))),
+                    ),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "control-center-rates".into())
+                    .flex()
+                    .gap(px(t.spacing.s))
+                    .child(rate("↓ Download", summary.rate_in, p.chart_in))
+                    .child(rate("↑ Upload", summary.rate_out, p.chart_out)),
+            )
+            .child(section("TOP APPS"))
+            .child(
+                div()
+                    .debug_selector(|| "control-center-top-apps".into())
+                    .flex_1()
+                    .child(apps),
+            )
+            .child(
+                div()
+                    .id("open-monitor")
+                    .flex()
+                    .justify_center()
+                    .py(px(6.))
+                    .rounded(px(t.radius.control))
+                    .bg(p.content_background)
+                    .border_1()
+                    .border_color(p.separator)
+                    .cursor_pointer()
+                    .on_click(|_, window, cx| {
+                        window.dispatch_action(Box::new(ShowMonitor), cx);
+                    })
+                    .child("Open Network Monitor"),
+            )
     }
 }
 
@@ -58,7 +277,7 @@ impl ControlCenter {
         }
         self.opening = true;
         let options = popover_options(cx);
-        let task = cx.open_window(options, |_, cx| cx.new(|_| ControlCenterPopover));
+        let task = cx.open_window(options, |_, cx| cx.new(ControlCenterPopover::new));
         cx.spawn(async move |this, cx| {
             let result = task.await;
             if let Err(err) = &result {
