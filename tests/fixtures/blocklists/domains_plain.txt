@@ -1,0 +1,5 @@
+! comment in adblock style
+example.org
+Sub.Example.ORG.
+not a domain
+*.wildcard.example

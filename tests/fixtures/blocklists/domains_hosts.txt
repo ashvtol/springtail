@@ -1,0 +1,6 @@
+# hosts-file style
+127.0.0.1 localhost
+0.0.0.0 ads.example.com
+0.0.0.0 tracker.example.net   # trailing comment
+::1 ip6-localhost
+0.0.0.0 bad host name

@@ -1,0 +1,5 @@
+! AdGuard syntax
+||ads.example.com^
+||metrics.example.io^$third-party
+@@||allowed.example.com^
+||bad^^
