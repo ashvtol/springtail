@@ -74,7 +74,11 @@ pub struct RulesWindow {
 impl RulesWindow {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let model = RulesModel::get(cx);
-        let search = cx.new(|cx| SearchField::new(cx).with_placeholder("Search rules"));
+        let search = cx.new(|cx| {
+            SearchField::new(cx)
+                .with_placeholder("Search rules")
+                .with_label("Search rules")
+        });
         let mut subs = vec![
             cx.observe(&model, |this, _, cx| {
                 this.sync_fields(cx);

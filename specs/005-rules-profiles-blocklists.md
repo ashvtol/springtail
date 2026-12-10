@@ -34,7 +34,7 @@ UI follows [008-ui-design-system](008-ui-design-system.md): the Rules window is 
 - The rule library lives in `springtail-rules` (`library.rs`), because the extension will load the same file: rule groups (local or subscribed), profiles, the active profile, app groups and blocklist settings. `Library::effective()` gives the `Ruleset` and `Mode` the engine runs, from the groups the active profile enables. Saved as JSON in Application Support.
 - A `RulesViewModel` with undo stack (command pattern), unit-tested without GPUI.
 - Wi-Fi SSID via CoreWLAN in the host (needs Location permission on recent macOS); behind a `NetworkWatcher` trait.
-- Fetching via `reqwest` behind a `Fetcher` trait; tests use a fake fetcher with fixtures.
+- Fetching via `ureq` (see Findings) behind a `Fetcher` trait; tests use a fake fetcher with fixtures.
 - Blocklist catalogue is a JSON file in the repo, reviewed by hand; include licence per list.
 
 ## Test plan (highlights)
@@ -52,3 +52,13 @@ S5-T1 rules view model + undo · S5-T2 rules window · S5-T3 quick filters · S5
 
 ## Done when
 Users can manage rules, groups, subscriptions, profiles and blocklists from the UI, everything is saved, and the monitor shows which rules match a connection. (Wi-Fi switching and real blocking: 005b.)
+
+## Findings (10 Dec 2026, during S5)
+- **HTTP client.** `ureq` 3 with `native-tls-no-default`, using macOS's own TLS and trust store (`RootCerts::PlatformVerifier`). `reqwest`'s default TLS and ureq's rustls path both pull in `webpki-root-certs` (CDLA-Permissive-2.0), which our MIT/Apache-only rule excludes. Downloads are https only, capped at 200 MB, with ETag and If-Modified-Since; checked by hand against live lists (`examples/fetch_check.rs`), including a 304.
+- **Refresher.** Checks every 5 minutes, runs one pass at a time, and checks again when a pass ends, so a Refresh Now pressed mid-pass isn't lost. A failed download keeps the last good copy and shows the error. `--demo` stays offline and says so.
+- **Catalogue** (`crates/springtail-rules/catalogue/blocklists.json`), licences checked at the source:
+  - Block List Project ads, tracking, malware, fraud: Unlicense. About 236k, 144k, 2.66M, 285k entries.
+  - StevenBlack unified hosts: MIT. About 88k entries; 6 IPv6 `localhost`-style lines are reported as skipped.
+  - abuse.ch Feodo Tracker recommended C2 IPs: CC0 (abuse.ch terms §3.4). Real but very small at present (1 entry on 10 Dec 2026).
+  - URLhaus was left out: its plain-text feed answered 410 Gone.
+- **Lists that could be added later** if their licence fits: none checked yet; HaGeZi (GPL-3.0) and EasyList (GPL-3.0 or CC BY-SA 3.0) don't fit.

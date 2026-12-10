@@ -13,6 +13,8 @@ pub enum SearchEvent {
 pub struct SearchField {
     text: String,
     placeholder: SharedString,
+    /// What VoiceOver calls the field.
+    label: SharedString,
     focus: FocusHandle,
 }
 
@@ -21,6 +23,7 @@ impl SearchField {
         Self {
             text: String::new(),
             placeholder: "Search  (app: host: since:1h)".into(),
+            label: "Search connections".into(),
             focus: cx.focus_handle(),
         }
     }
@@ -28,6 +31,12 @@ impl SearchField {
     /// The grey text shown while the field is empty.
     pub fn with_placeholder(mut self, text: &str) -> Self {
         self.placeholder = SharedString::from(text.to_owned());
+        self
+    }
+
+    /// What VoiceOver calls the field.
+    pub fn with_label(mut self, text: &str) -> Self {
+        self.label = SharedString::from(text.to_owned());
         self
     }
 
@@ -84,7 +93,7 @@ impl Render for SearchField {
         div()
             .id("search-field")
             .role(Role::SearchInput)
-            .aria_label("Search connections")
+            .aria_label(self.label.clone())
             .debug_selector(|| "search-field".into())
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
