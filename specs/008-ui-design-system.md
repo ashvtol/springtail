@@ -94,3 +94,22 @@ What "comparable" means here: the same information architecture and interactions
 - S4-T12 Alert panel window type + keyboard answers (R-UI-12)
 - S5-T11 Confirmation sheets + empty states (R-UI-10, 14)
 - S6-T9 System notifications (R-UI-13)
+
+## 7. Spike findings (S0-T8, S0-T9, 10 Dec 2026)
+
+Checked against the pinned GPUI (`gpui-pre` 0.3.16, snapshot of zed@344bcda) on macOS 26.
+
+**Glass and vibrancy (S0-T8, R-UI-03, R-UI-06)**
+- `WindowBackgroundAppearance::Blurred` puts an `NSVisualEffectView` (material `UnderWindowBackground`, blending `BehindWindow`) behind the whole GPUI layer. That gives the classic macOS 15 vibrancy for a whole window, which is what the popover and sidebar-only windows need.
+- GPUI has no built-in Liquid Glass. But it can now composite a real AppKit view inside a GPUI window (`gpui::NativeView`, see GPUI's `native_view` example). So on macOS 26 we can host an `NSGlassEffectView` behind the sidebar and toolbar regions, and draw GPUI content over it.
+- Plan: macOS 15 → `Blurred` window background, with the sidebar painted at `sidebar_background` and partial alpha. macOS 26 → `NativeView` hosting `NSGlassEffectView` for sidebar/toolbar/popover. With Reduce Transparency, both paths draw the opaque token colours (`Theme::translucent_materials`, tested by `r_ui_04_reduce_transparency_solid`).
+- Not done in S0: the `NativeView` glass host itself. It is tracked as part of S2-T2 (window layout), where the sidebar exists.
+
+**Accessibility (S0-T9, R-UI-15)**
+- GPUI now integrates AccessKit. Any element with an `id` and a `role` (`div().id(..).role(Role::Button)`) is exposed to VoiceOver, and stable IDs keep VoiceOver from re-announcing unchanged nodes. `text!` derives IDs from the source location, so list rows must set `with_id(row_id)`.
+- So R-UI-15 stays as written (no fallback needed). Rule for views: every interactive element gets an `id` and a `role`; list rows use their stable row ID. `r_ui_15_controls_have_labels` will check this from S2 on.
+- Still to confirm by hand with VoiceOver (manual pass per milestone): table navigation and the custom-drawn status item popover.
+
+**Other S0 notes**
+- The pinned GPUI is the `gpui-pre` crates (`gpui-pre`, `gpui-pre-platform` with `runtime_shaders`), because `gpui-component` 0.13 depends on exactly that version. `runtime_shaders` means building needs only the Command Line Tools, not full Xcode.
+- GPUI has no menu bar status item API, so `MacStatusItem` uses `NSStatusItem` through `objc2` (SF Symbol `network.badge.shield.half.filled`, template image).
