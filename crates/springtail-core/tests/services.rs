@@ -51,3 +51,26 @@ fn r_core_06_service_lookup_connection_prefers_remote_well_known() {
 fn r_core_06_service_lookup_category_count() {
     assert_eq!(ServiceCategory::ALL.len(), 21);
 }
+
+/// R-CORE-06: the port table is IANA's registry (public domain), not nmap's list,
+/// so names follow IANA where the two differ, and IANA ranges are expanded.
+#[test]
+fn r_core_06_service_names_come_from_iana() {
+    assert_eq!(
+        Service::for_port(8080, Protocol::Tcp).to_string(),
+        "http-alt"
+    );
+    assert_eq!(Service::for_port(6010, Protocol::Tcp).to_string(), "x11");
+    let data = include_str!("../data/services.txt");
+    assert!(data.contains("IANA"), "source header");
+    // IANA registers a service called "nmap" (689), so look for nmap's own list instead.
+    assert!(!data.contains("nmap-services"), "no nmap-derived data");
+}
+
+/// R-CORE-06: IANA services that Sniffnet never categorised fall back to Other.
+#[test]
+fn r_core_06_uncategorised_service_is_other() {
+    let s = Service::for_port(42, Protocol::Tcp);
+    assert_eq!(s.to_string(), "name");
+    assert_eq!(s.category(), ServiceCategory::Other);
+}

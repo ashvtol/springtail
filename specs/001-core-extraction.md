@@ -11,7 +11,7 @@ Sniffnet's backend is good, but about 65 files import `iced`, including some und
 - **R-CORE-03** WHEN a flow event arrives, the core SHALL update per-connection, per-host, per-app, per-service and per-country byte and packet totals.
 - **R-CORE-04** The core SHALL look up country, ASN and (when the DB is present) city and lat/long for a remote IP through a `GeoLookup` trait backed by MaxMind/IPinfo mmdb.
 - **R-CORE-05** The core SHALL resolve reverse DNS asynchronously and SHALL NOT block flow accounting while waiting.
-- **R-CORE-06** The core SHALL map a port + protocol to one of Sniffnet's 6000+ services and 20 categories.
+- **R-CORE-06** The core SHALL map a port + protocol to a service name from IANA's port registry and to one of Sniffnet's 20 categories (Other when Sniffnet has none). _(Changed 10 Dec 2026 from "Sniffnet's 6000+ services": that list came from nmap and isn't MIT/Apache; see MOVED.md.)_
 - **R-CORE-07** The core SHALL parse IP blocklists (single IPs and CIDR) and domain blocklists (hosts file, plain list, AdGuard `||domain^`) and report invalid lines without failing.
 - **R-CORE-08** The core SHALL publish a snapshot (`CoreSnapshot`) at a fixed interval (default 1 s) over a channel, with no UI types in it.
 - **R-CORE-09** Process info in the core SHALL be a plain `AppIdentity { pid, path, signing_id?, team_id?, display_name }`; icons are loaded by the UI.

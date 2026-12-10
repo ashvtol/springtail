@@ -7,4 +7,9 @@
 Sniffnet is MIT/Apache-2.0. The fork is kept unmodified so upstream fixes can be diffed in; code is
 moved into `crates/` (see `specs/001-core-extraction/MOVED.md`), not edited here.
 
-Verified 10 Dec 2026 on macOS: `cargo test --locked` in `vendor/sniffnet` passes (254 + 2 tests).
+**One deliberate change:** `resources/services/services.txt` is removed. Upstream generates it from
+nmap's `nmap-services`, which is under the Nmap Public Source License, not MIT/Apache. Springtail uses
+IANA's public-domain port registry instead (`scripts/update-services.py`). To build the vendored
+Sniffnet app itself, restore that file from the upstream commit above.
+
+Verified 10 Dec 2026 on macOS: `cargo test --locked` in `vendor/sniffnet` passes (254 + 2 tests), with the upstream `services.txt` in place.

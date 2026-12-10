@@ -6,7 +6,7 @@ Keep this up to date, so upstream fixes in `vendor/sniffnet` can be carried over
 |---|---|---|
 | `lib/sniffnet-packet-parser` | used as-is (path dependency) | Not copied. Parses every packet. |
 | `build.rs` (services/categories phf) | `crates/springtail-core/build.rs` | Same data and counts; `rustrict` name filter dropped (data is fixed). |
-| `resources/services/{services,categories}.txt` | `crates/springtail-core/data/` | Copied. Source is nmap-services (see licence note below). |
+| `resources/services/{services,categories}.txt` | `crates/springtail-core/data/` | `categories.txt` copied. `services.txt` replaced with IANA's registry (see licence note below). |
 | `networking/types/service_query.rs` | `src/service_query.rs` | Unchanged apart from the `Protocol` path. |
 | `networking/types/service.rs`, `service_category.rs` | `src/service.rs` | iced icons/tooltips removed. |
 | `networking/manage_packets.rs::get_service` | `Service::for_connection` | Same scoring (well-known port, remote bonus). Broadcast detection not carried over yet. |
@@ -19,4 +19,4 @@ Keep this up to date, so upstream fixes in `vendor/sniffnet` can be carried over
 
 Not moved (UI or not needed yet): `gui/`, `chart/`, `countries/` flags, `notifications/`, `report/` sorting, IPFIX, `combobox_data_states.rs`, `data_representation.rs`.
 
-**Licence note:** `services.txt` is generated from nmap's `nmap-services`, which nmap ships under the Nmap Public Source License (GPL-based). Sniffnet redistributes it. Before v0.1, check whether this file is fine for an MIT/Apache project (constitution rule 5) or replace it with IANA's port registry.
+**Licence note (resolved 10 Dec 2026):** Sniffnet's `services.txt` is generated from nmap's `nmap-services` (Nmap Public Source License, GPL-based), which doesn't fit constitution rule 5. Springtail's copy is now generated from IANA's Service Name and Port Number Registry, which IANA and the IETF Trust dedicate to the public domain (CC0), by `scripts/update-services.py`. It has about 11,500 TCP/UDP entries versus nmap's 12,093; nmap's unofficial extras (810 ports) are gone and some names follow IANA (8080/tcp is `http-alt`, not `http-proxy`). IANA names that Sniffnet's `categories.txt` doesn't list fall into the Other category. The nmap file is also removed from `vendor/sniffnet` (see `vendor/UPSTREAM.md`).

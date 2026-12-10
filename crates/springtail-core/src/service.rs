@@ -14,7 +14,7 @@ include!(concat!(env!("OUT_DIR"), "/service_categories.rs"));
     Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, PartialOrd, Ord,
 )]
 pub enum Service {
-    /// A known service from the nmap services table.
+    /// A known service from the IANA port registry (`data/services.txt`).
     Name(&'static str),
     /// Ports present, but no known service.
     #[default]
