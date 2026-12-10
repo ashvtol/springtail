@@ -1,0 +1,111 @@
+//! Toolbar search field. Plain text input only (no IME or text selection yet; see spec 002).
+
+use crate::theme::theme;
+use gpui::{
+    App, Context, EventEmitter, FocusHandle, Focusable, IntoElement, KeyDownEvent, ParentElement,
+    Render, Role, SharedString, Styled, Window, div, prelude::*, px,
+};
+
+pub enum SearchEvent {
+    Changed(String),
+}
+
+pub struct SearchField {
+    text: String,
+    focus: FocusHandle,
+}
+
+impl SearchField {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            text: String::new(),
+            focus: cx.focus_handle(),
+        }
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.text = text.to_owned();
+        cx.emit(SearchEvent::Changed(self.text.clone()));
+        cx.notify();
+    }
+
+    fn on_key(&mut self, ev: &KeyDownEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        let k = &ev.keystroke;
+        if k.modifiers.platform || k.modifiers.control {
+            return;
+        }
+        match k.key.as_str() {
+            "backspace" => {
+                self.text.pop();
+            }
+            "escape" => self.text.clear(),
+            "enter" | "tab" | "up" | "down" | "left" | "right" => return,
+            _ => match &k.key_char {
+                Some(ch) if !ch.chars().any(char::is_control) => self.text.push_str(ch),
+                _ => return,
+            },
+        }
+        cx.stop_propagation();
+        cx.emit(SearchEvent::Changed(self.text.clone()));
+        cx.notify();
+    }
+}
+
+impl EventEmitter<SearchEvent> for SearchField {}
+
+impl Focusable for SearchField {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for SearchField {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme(cx);
+        let p = &t.palette;
+        let focused = self.focus.is_focused(window);
+        let (shown, color): (SharedString, _) = if self.text.is_empty() {
+            ("Search".into(), p.tertiary_label)
+        } else {
+            (self.text.clone().into(), p.label)
+        };
+        div()
+            .id("search-field")
+            .role(Role::SearchInput)
+            .aria_label("Search connections")
+            .debug_selector(|| "search-field".into())
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::on_key))
+            .on_click(cx.listener(|this, _, window, cx| this.focus.focus(window, cx)))
+            .w(px(220.))
+            .h(px(26.))
+            .px(px(t.spacing.s))
+            .flex()
+            .items_center()
+            .gap(px(t.spacing.xs))
+            .rounded(px(t.radius.control))
+            .bg(p.content_background)
+            .border_1()
+            .border_color(if focused {
+                p.accent.with_alpha(0.6)
+            } else {
+                p.separator
+            })
+            .text_size(px(t.typography.body))
+            .child(div().text_color(p.secondary_label).child("⌕"))
+            .child(
+                div()
+                    .flex_1()
+                    .overflow_hidden()
+                    .text_color(color)
+                    .child(shown),
+            )
+            .when(focused, |d| {
+                d.child(div().w(px(1.)).h(px(14.)).bg(p.accent))
+            })
+    }
+}

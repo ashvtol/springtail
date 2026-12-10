@@ -51,11 +51,16 @@ impl FavouritesFile {
     /// `~/Library/Application Support/Springtail/favourites.json` on macOS.
     pub fn default_location() -> Option<Self> {
         let home = std::env::var_os("HOME")?;
-        Some(Self(Path::new(&home).join("Library/Application Support/Springtail/favourites.json")))
+        Some(Self(Path::new(&home).join(
+            "Library/Application Support/Springtail/favourites.json",
+        )))
     }
 
     pub fn load(&self) -> Favourites {
-        std::fs::read_to_string(&self.0).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        std::fs::read_to_string(&self.0)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
     }
 
     pub fn save(&self, favs: &Favourites) -> std::io::Result<()> {

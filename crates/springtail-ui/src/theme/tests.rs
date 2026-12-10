@@ -94,7 +94,7 @@ fn r_ui_01_typography_matches_hig() {
 /// R-UI-01, R-UI-02: views use tokens only, never raw hex colours or font sizes.
 #[test]
 fn r_ui_01_views_use_typography_tokens() {
-    let views = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/views");
+    let views = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/monitor");
     let mut offenders = Vec::new();
     let Ok(entries) = std::fs::read_dir(&views) else {
         return;

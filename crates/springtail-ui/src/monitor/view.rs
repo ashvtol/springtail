@@ -1,0 +1,690 @@
+//! The Monitor window (R-MON-01): unified toolbar, source-list sidebar, connection list,
+//! inspector. Renders `MonitorViewModel`; holds no behaviour of its own beyond input wiring.
+
+use super::favourites::FavouritesFile;
+use super::inspector::{format_bytes, format_rate};
+use super::search_field::{SearchEvent, SearchField};
+use super::view_model::{MonitorViewModel, Row, RowKind, SidebarItem};
+use crate::menus::{Find, ToggleInspector, ToggleSidebar};
+use crate::theme::{self, SYSTEM_FONT, SystemAppearance, Theme, theme};
+use gpui::{
+    App, Context, Entity, FocusHandle, Focusable, IntoElement, KeyBinding, ParentElement,
+    PathBuilder, Render, Role, ScrollStrategy, SharedString, Styled, UniformListScrollHandle,
+    Window, actions, canvas, div, point, prelude::*, px, uniform_list,
+};
+use springtail_core::snapshot::CoreSnapshot;
+use std::rc::Rc;
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
+
+actions!(
+    monitor,
+    [
+        SelectPrevious,
+        SelectNext,
+        ExpandRow,
+        CollapseRow,
+        ToggleFavourite
+    ]
+);
+
+pub fn key_bindings() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new("up", SelectPrevious, Some("ConnectionList")),
+        KeyBinding::new("down", SelectNext, Some("ConnectionList")),
+        KeyBinding::new("right", ExpandRow, Some("ConnectionList")),
+        KeyBinding::new("left", CollapseRow, Some("ConnectionList")),
+        KeyBinding::new("cmd-d", ToggleFavourite, Some("ConnectionList")),
+    ]
+}
+
+/// Where the window's data comes from.
+#[derive(Default)]
+pub struct MonitorFeed {
+    pub snapshots: Option<Receiver<CoreSnapshot>>,
+    /// Shown in the empty state, e.g. why capture could not start.
+    pub status: Option<String>,
+    pub favourites_file: Option<FavouritesFile>,
+}
+
+pub struct MonitorWindow {
+    vm: MonitorViewModel,
+    feed: Option<Receiver<CoreSnapshot>>,
+    status: Option<String>,
+    favourites_file: Option<FavouritesFile>,
+    search: Entity<SearchField>,
+    list_focus: FocusHandle,
+    scroll: UniformListScrollHandle,
+    show_sidebar: bool,
+    show_inspector: bool,
+    _subscriptions: Vec<gpui::Subscription>,
+}
+
+impl MonitorWindow {
+    pub fn new(
+        feed: MonitorFeed,
+        appearance: Rc<dyn SystemAppearance>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let search = cx.new(SearchField::new);
+        let favourites = feed
+            .favourites_file
+            .as_ref()
+            .map(FavouritesFile::load)
+            .unwrap_or_default();
+        let mut subs = vec![
+            cx.subscribe(&search, |this: &mut Self, _, ev: &SearchEvent, cx| {
+                let SearchEvent::Changed(q) = ev;
+                this.vm.set_query(q);
+                cx.notify();
+            }),
+        ];
+        // R-MON-08 / R-UI-02: follow light/dark and accent changes.
+        subs.push(cx.observe_window_appearance(window, move |_, _, cx| {
+            theme::refresh(appearance.as_ref(), cx);
+        }));
+        if feed.snapshots.is_some() {
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(250))
+                        .await;
+                    match this.update(cx, |this, cx| this.drain(cx)) {
+                        Ok(true) => {}
+                        _ => break,
+                    }
+                }
+            })
+            .detach();
+        }
+        let list_focus = cx.focus_handle();
+        list_focus.focus(window, cx);
+        Self {
+            vm: MonitorViewModel::new(favourites),
+            feed: feed.snapshots,
+            status: feed.status,
+            favourites_file: feed.favourites_file,
+            search,
+            list_focus,
+            scroll: UniformListScrollHandle::new(),
+            show_sidebar: true,
+            show_inspector: true,
+            _subscriptions: subs,
+        }
+    }
+
+    pub fn view_model(&self) -> &MonitorViewModel {
+        &self.vm
+    }
+
+    pub fn view_model_mut(&mut self) -> &mut MonitorViewModel {
+        &mut self.vm
+    }
+
+    pub fn inspector_visible(&self) -> bool {
+        self.show_inspector
+    }
+
+    /// Applies the newest pending snapshot. Returns false once the feed is gone.
+    fn drain(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(rx) = &self.feed else { return false };
+        let mut latest = None;
+        loop {
+            match rx.try_recv() {
+                Ok(s) => latest = Some(s),
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.feed = None;
+                    break;
+                }
+            }
+        }
+        if let Some(s) = latest {
+            self.apply_snapshot(&s, cx);
+        }
+        self.feed.is_some()
+    }
+
+    pub fn apply_snapshot(&mut self, snap: &CoreSnapshot, cx: &mut Context<Self>) {
+        self.vm.apply_snapshot(snap);
+        cx.notify();
+    }
+
+    fn reveal_selection(&self) {
+        if let Some(ix) = self.vm.selected_index() {
+            self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
+        }
+    }
+
+    fn select_previous(&mut self, _: &SelectPrevious, _: &mut Window, cx: &mut Context<Self>) {
+        self.vm.move_selection(-1);
+        self.reveal_selection();
+        cx.notify();
+    }
+
+    fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
+        self.vm.move_selection(1);
+        self.reveal_selection();
+        cx.notify();
+    }
+
+    fn set_selected_expanded(&mut self, open: bool, cx: &mut Context<Self>) {
+        if let Some(row) = self.vm.selected_index().map(|i| self.vm.rows()[i].clone())
+            && row.expandable
+            && row.expanded != open
+        {
+            self.vm.toggle_expanded(row.id);
+            cx.notify();
+        }
+    }
+
+    fn toggle_favourite(&mut self, _: &ToggleFavourite, _: &mut Window, cx: &mut Context<Self>) {
+        if self.vm.toggle_favourite_selected().is_some() {
+            if let Some(file) = &self.favourites_file
+                && let Err(e) = file.save(self.vm.favourites())
+            {
+                log::error!("could not save favourites: {e}");
+            }
+            cx.notify();
+        }
+    }
+
+    fn render_toolbar(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = &t.palette;
+        let chart = self.vm.chart().clone();
+        let (cin, cout) = (p.chart_in, p.chart_out);
+        let latest = chart.latest().unwrap_or_default();
+        div()
+            .id("toolbar")
+            .debug_selector(|| "toolbar".into())
+            .h(px(52.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(t.spacing.m))
+            .pl(px(84.)) // room for the traffic-light buttons
+            .pr(px(t.spacing.l))
+            .border_b_1()
+            .border_color(p.separator)
+            .bg(p.window_background)
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_size(px(t.typography.headline))
+                    .child("Network Monitor"),
+            )
+            .child(
+                div()
+                    .id("traffic-chart")
+                    .role(Role::Image)
+                    .aria_label("Traffic in the last five minutes")
+                    .debug_selector(|| "traffic-chart".into())
+                    .w(px(240.))
+                    .h(px(30.))
+                    .rounded(px(t.radius.control))
+                    .bg(p.content_background)
+                    .border_1()
+                    .border_color(p.separator)
+                    .child(
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, _, window, _| {
+                                let peak = chart.peak();
+                                let n = chart.len().max(2) as f32;
+                                for (series, color) in [(true, cin), (false, cout)] {
+                                    let mut path = PathBuilder::stroke(px(1.5));
+                                    for (i, pt) in chart.points().enumerate() {
+                                        let v = if series {
+                                            pt.in_per_sec
+                                        } else {
+                                            pt.out_per_sec
+                                        };
+                                        let x = bounds.origin.x
+                                            + bounds.size.width * (i as f32 / (n - 1.));
+                                        let y = bounds.origin.y
+                                            + bounds.size.height * (1. - (v / peak) as f32 * 0.9)
+                                            - px(1.);
+                                        if i == 0 {
+                                            path.move_to(point(x, y))
+                                        } else {
+                                            path.line_to(point(x, y))
+                                        }
+                                    }
+                                    if chart.len() >= 2
+                                        && let Ok(path) = path.build()
+                                    {
+                                        window.paint_path(path, color);
+                                    }
+                                }
+                            },
+                        )
+                        .size_full(),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .text_size(px(t.typography.caption))
+                    .child(
+                        div()
+                            .text_color(p.chart_in)
+                            .child(format!("↓ {}", format_rate(latest.in_per_sec))),
+                    )
+                    .child(
+                        div()
+                            .text_color(p.chart_out)
+                            .child(format!("↑ {}", format_rate(latest.out_per_sec))),
+                    ),
+            )
+            .child(div().flex_1())
+            .child(self.search.clone())
+            .child(
+                div()
+                    .id("toggle-inspector")
+                    .role(Role::Button)
+                    .aria_label("Show or hide the inspector")
+                    .px(px(t.spacing.s))
+                    .h(px(26.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(t.radius.control))
+                    .text_color(if self.show_inspector {
+                        p.accent
+                    } else {
+                        p.secondary_label
+                    })
+                    .hover(|s| s.bg(p.separator))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.show_inspector = !this.show_inspector;
+                        cx.notify();
+                    }))
+                    .child("ⓘ"),
+            )
+    }
+
+    fn render_sidebar(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = &t.palette;
+        let current = self.vm.sidebar();
+        let bg = if t.translucent_materials {
+            p.sidebar_background.with_alpha(0.92)
+        } else {
+            p.sidebar_background
+        };
+        div()
+            .id("sidebar")
+            .role(Role::List)
+            .aria_label("Sidebar")
+            .debug_selector(|| "sidebar".into())
+            .w(px(200.))
+            .flex_none()
+            .h_full()
+            .bg(bg)
+            .border_r_1()
+            .border_color(p.separator)
+            .pt(px(t.spacing.s))
+            .px(px(t.spacing.s))
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .child(
+                div()
+                    .px(px(t.spacing.s))
+                    .pb(px(t.spacing.xs))
+                    .text_size(px(t.typography.caption))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(p.secondary_label)
+                    .child("Network"),
+            )
+            .children(SidebarItem::ALL.into_iter().map(|item| {
+                let selected = item == current;
+                div()
+                    .id(SharedString::from(item.label()))
+                    .role(Role::ListItem)
+                    .aria_label(item.label())
+                    .h(px(t.row_height.sidebar))
+                    .px(px(t.spacing.s))
+                    .flex()
+                    .items_center()
+                    .gap(px(t.spacing.s))
+                    .rounded(px(t.radius.control))
+                    .when(selected, |d| d.bg(p.accent.with_alpha(0.22)))
+                    .hover(|s| s.bg(p.separator))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.vm.select_sidebar(item);
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .w(px(16.))
+                            .text_color(p.accent)
+                            .child(sidebar_glyph(item)),
+                    )
+                    .child(item.label())
+            }))
+    }
+
+    fn render_list(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = t.palette.clone();
+        let count = self.vm.rows().len();
+        let header = div()
+            .h(px(t.row_height.table))
+            .flex_none()
+            .flex()
+            .items_center()
+            .px(px(t.spacing.s))
+            .border_b_1()
+            .border_color(p.separator)
+            .text_size(px(t.typography.caption))
+            .text_color(p.secondary_label)
+            .child(div().flex_1().child("Name"))
+            .child(div().w(px(90.)).flex().justify_end().child("Data In"))
+            .child(div().w(px(90.)).flex().justify_end().child("Data Out"));
+        let body = if count == 0 {
+            self.render_empty(t).into_any_element()
+        } else {
+            uniform_list(
+                "connection-rows",
+                count,
+                cx.processor(
+                    move |this: &mut Self, range: std::ops::Range<usize>, _window, cx| {
+                        let t = theme(cx).clone();
+                        let selected = this.vm.selected_index();
+                        let mut items = Vec::with_capacity(range.len());
+                        for ix in range {
+                            let row = this.vm.rows()[ix].clone();
+                            items.push(this.render_row(ix, &row, selected == Some(ix), &t, cx));
+                        }
+                        items
+                    },
+                ),
+            )
+            .track_scroll(&self.scroll)
+            .flex_1()
+            .into_any_element()
+        };
+        div()
+            .id("connection-list")
+            .role(Role::Tree)
+            .aria_label("Connections")
+            .debug_selector(|| "connection-list".into())
+            .key_context("ConnectionList")
+            .track_focus(&self.list_focus)
+            .on_action(cx.listener(Self::select_previous))
+            .on_action(cx.listener(Self::select_next))
+            .on_action(
+                cx.listener(|this, _: &ExpandRow, _, cx| this.set_selected_expanded(true, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &CollapseRow, _, cx| this.set_selected_expanded(false, cx)),
+            )
+            .on_action(cx.listener(Self::toggle_favourite))
+            .flex_1()
+            .min_w(px(320.))
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(p.content_background)
+            .child(header)
+            .child(body)
+    }
+
+    fn render_row(
+        &self,
+        ix: usize,
+        row: &Row,
+        selected: bool,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let p = &t.palette;
+        let id = row.id;
+        let expandable = row.expandable;
+        let fg = if selected { p.selected_text } else { p.label };
+        let fg2 = if selected {
+            p.selected_text.with_alpha(0.85)
+        } else {
+            p.secondary_label
+        };
+        let disclosure = match (expandable, row.expanded) {
+            (true, true) => "▾",
+            (true, false) => "▸",
+            _ => "",
+        };
+        let label_weight = if matches!(row.kind, RowKind::Group(_)) && row.depth == 0 {
+            gpui::FontWeight::MEDIUM
+        } else {
+            gpui::FontWeight::NORMAL
+        };
+        div()
+            .id(("row", id.0))
+            .role(if expandable {
+                Role::TreeItem
+            } else {
+                Role::Row
+            })
+            .aria_label(SharedString::from(row.label.clone()))
+            .h(px(t.row_height.table))
+            .flex()
+            .items_center()
+            .pr(px(t.spacing.s))
+            .pl(px(t.spacing.s + 16. * row.depth as f32))
+            .text_color(fg)
+            .when(ix % 2 == 1 && !selected, |d| d.bg(p.alternate_row))
+            .when(selected, |d| d.bg(p.selected_content_background))
+            .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, window, cx| {
+                this.vm.select(Some(id));
+                if ev.click_count() == 2 && expandable {
+                    this.vm.toggle_expanded(id);
+                }
+                this.list_focus.focus(window, cx);
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .id(("disclosure", id.0))
+                    .w(px(14.))
+                    .text_color(fg2)
+                    .when(expandable, |d| {
+                        d.on_click(cx.listener(move |this, _, _, cx| {
+                            this.vm.toggle_expanded(id);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }))
+                    })
+                    .child(disclosure),
+            )
+            .child(
+                div()
+                    .w(px(14.))
+                    .text_color(if selected { fg } else { p.ask })
+                    .child(if row.favourite { "★" } else { "" }),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .gap(px(t.spacing.s))
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .font_weight(label_weight)
+                            .child(SharedString::from(row.label.clone())),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(t.typography.caption))
+                            .text_color(fg2)
+                            .child(SharedString::from(row.detail.clone())),
+                    ),
+            )
+            .child(
+                div()
+                    .w(px(90.))
+                    .flex()
+                    .justify_end()
+                    .text_color(fg2)
+                    .child(format_bytes(row.traffic.bytes_in)),
+            )
+            .child(
+                div()
+                    .w(px(90.))
+                    .flex()
+                    .justify_end()
+                    .text_color(fg2)
+                    .child(format_bytes(row.traffic.bytes_out)),
+            )
+            .into_any_element()
+    }
+
+    fn render_empty(&self, t: &Theme) -> impl IntoElement {
+        let p = &t.palette;
+        let (title, body) = if !self.vm.query().is_empty() {
+            (
+                "No Matches".to_owned(),
+                format!("No connection matches “{}”.", self.vm.query()),
+            )
+        } else if let Some(status) = &self.status {
+            ("No Connections".to_owned(), status.clone())
+        } else {
+            (
+                "No Connections Yet".to_owned(),
+                "Connections appear here as apps on this Mac use the network.".to_owned(),
+            )
+        };
+        div()
+            .id("empty-state")
+            .debug_selector(|| "empty-state".into())
+            .flex_1()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(t.spacing.s))
+            .p(px(t.spacing.xl))
+            .child(
+                div()
+                    .text_size(px(t.typography.title))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(p.secondary_label)
+                    .child(title),
+            )
+            .child(
+                div()
+                    .max_w(px(420.))
+                    .text_color(p.secondary_label)
+                    .child(body),
+            )
+    }
+
+    fn render_inspector(&self, t: &Theme) -> impl IntoElement {
+        let p = &t.palette;
+        let content = match self.vm.inspector() {
+            Some(insp) => div()
+                .flex()
+                .flex_col()
+                .gap(px(t.spacing.xs))
+                .child(
+                    div()
+                        .text_size(px(t.typography.title))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(insp.title),
+                )
+                .child(
+                    div()
+                        .pb(px(t.spacing.s))
+                        .text_color(p.secondary_label)
+                        .child(insp.subtitle),
+                )
+                .children(insp.fields.into_iter().map(|(label, value)| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .pb(px(t.spacing.xs))
+                        .child(
+                            div()
+                                .text_size(px(t.typography.caption))
+                                .text_color(p.secondary_label)
+                                .child(label),
+                        )
+                        .child(div().child(value))
+                }))
+                .into_any_element(),
+            None => div()
+                .pt(px(t.spacing.xl))
+                .text_color(p.secondary_label)
+                .child("Select a connection to see its details.")
+                .into_any_element(),
+        };
+        div()
+            .id("inspector")
+            .role(Role::Group)
+            .aria_label("Inspector")
+            .debug_selector(|| "inspector".into())
+            .w(px(290.))
+            .flex_none()
+            .h_full()
+            .overflow_y_scroll()
+            .border_l_1()
+            .border_color(p.separator)
+            .bg(p.window_background)
+            .p(px(t.spacing.l))
+            .child(content)
+    }
+}
+
+fn sidebar_glyph(item: SidebarItem) -> &'static str {
+    match item {
+        SidebarItem::All => "◎",
+        SidebarItem::Apps => "▣",
+        SidebarItem::Domains => "◍",
+        SidebarItem::Countries => "⚑",
+        SidebarItem::Favourites => "★",
+    }
+}
+
+impl Focusable for MonitorWindow {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.list_focus.clone()
+    }
+}
+
+impl Render for MonitorWindow {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme(cx).clone();
+        let p = t.palette.clone();
+        div()
+            .id("monitor-window")
+            .key_context("Monitor")
+            .on_action(cx.listener(|this, _: &ToggleInspector, _, cx| {
+                this.show_inspector = !this.show_inspector;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
+                this.show_sidebar = !this.show_sidebar;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &Find, window, cx| {
+                let focus = this.search.read(cx).focus_handle(cx);
+                focus.focus(window, cx);
+            }))
+            .size_full()
+            .flex()
+            .flex_col()
+            .font_family(SYSTEM_FONT)
+            .text_size(px(t.typography.body))
+            .text_color(p.label)
+            .bg(p.window_background)
+            .child(self.render_toolbar(&t, cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .when(self.show_sidebar, |d| d.child(self.render_sidebar(&t, cx)))
+                    .child(self.render_list(&t, cx))
+                    .when(self.show_inspector, |d| d.child(self.render_inspector(&t))),
+            )
+    }
+}

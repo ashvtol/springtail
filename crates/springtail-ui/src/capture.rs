@@ -1,0 +1,226 @@
+//! Starts the core engine on a background thread and hands its snapshots to the UI.
+//! S4 replaces pcap with the Network Extension as the main `FlowSource`.
+
+use crate::monitor::favourites::FavouritesFile;
+use crate::monitor::view::MonitorFeed;
+use springtail_core::Protocol;
+use springtail_core::clock::{Clock, SystemClock};
+use springtail_core::engine::Engine;
+use springtail_core::geo::MmdbGeo;
+use springtail_core::model::{AppIdentity, Direction, Endpoint, FlowEvent, FlowKey};
+use springtail_core::rdns::{DnsResolver, ReverseDns, SystemResolver};
+use springtail_core::source::{
+    FlowSource, PacketClassifier, PcapFileSource, PcapLiveSource, SourcePoll,
+};
+use std::net::IpAddr;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
+/// Folder for Springtail's own files (`~/Library/Application Support/Springtail`).
+pub fn support_dir() -> PathBuf {
+    std::env::var_os("HOME").map_or_else(std::env::temp_dir, |h| {
+        Path::new(&h).join("Library/Application Support/Springtail")
+    })
+}
+
+/// Where the live capture is recorded for File ▸ Export Capture (R-MON-10).
+pub fn recording_path() -> PathBuf {
+    support_dir().join("current-capture.pcap")
+}
+
+fn spawn(
+    source: Box<dyn FlowSource>,
+    resolver: Arc<dyn DnsResolver>,
+) -> Result<mpsc::Receiver<springtail_core::snapshot::CoreSnapshot>, String> {
+    let (tx, rx) = mpsc::channel();
+    Engine::new(
+        source,
+        Arc::new(MmdbGeo::bundled()),
+        Arc::new(SystemClock),
+        tx,
+    )
+    .with_reverse_dns(ReverseDns::new(resolver, 4))
+    .spawn()
+    .map_err(|e| format!("could not start the capture thread: {e}"))?;
+    Ok(rx)
+}
+
+fn feed(
+    rx: Result<mpsc::Receiver<springtail_core::snapshot::CoreSnapshot>, String>,
+) -> MonitorFeed {
+    match rx {
+        Ok(rx) => MonitorFeed {
+            snapshots: Some(rx),
+            status: None,
+            favourites_file: FavouritesFile::default_location(),
+        },
+        Err(status) => MonitorFeed {
+            snapshots: None,
+            status: Some(status),
+            favourites_file: FavouritesFile::default_location(),
+        },
+    }
+}
+
+/// Live capture on the default interface, recording to `recording_path()`.
+pub fn start_live(device: Option<&str>) -> MonitorFeed {
+    let source = PcapLiveSource::open(device).map_err(|e| {
+        format!(
+            "Springtail can’t capture traffic yet ({e}). Capture needs read access to /dev/bpf*: install Wireshark’s ChmodBPF helper, \
+             or open a saved capture with File ▸ Import Capture…. Real per-app monitoring arrives with the network extension."
+        )
+    });
+    let source = source.and_then(|s| {
+        let _ = std::fs::create_dir_all(support_dir());
+        Ok(match s.with_recording(&recording_path()) {
+            Ok(rec) => rec,
+            Err(e) => {
+                log::warn!("capture will not be recorded: {e}");
+                PcapLiveSource::open(device).map_err(|e| e.to_string())?
+            }
+        })
+    });
+    feed(source.and_then(|s| spawn(Box::new(s), Arc::new(SystemResolver))))
+}
+
+/// Replays a capture file (File ▸ Import Capture…).
+pub fn start_file(path: &Path, local: Vec<IpAddr>) -> MonitorFeed {
+    let source = PcapFileSource::open(path, PacketClassifier::new(local))
+        .map_err(|e| format!("Could not open {}: {e}", path.display()));
+    feed(source.and_then(|s| spawn(Box::new(s), Arc::new(SystemResolver))))
+}
+
+/// Synthetic traffic for demos and screenshots (`--demo`).
+pub fn start_demo() -> MonitorFeed {
+    feed(spawn(Box::new(DemoSource::new()), Arc::new(DemoResolver)))
+}
+
+struct DemoResolver;
+
+impl DnsResolver for DemoResolver {
+    fn reverse(&self, ip: IpAddr) -> Option<String> {
+        DEMO_HOSTS
+            .iter()
+            .find(|(_, a, _)| a.parse::<IpAddr>().ok() == Some(ip))
+            .map(|(h, _, _)| (*h).to_owned())
+    }
+}
+
+const DEMO_HOSTS: [(&str, &str, u16); 14] = [
+    ("api.github.com", "140.82.112.6", 443),
+    ("github.com", "140.82.112.3", 443),
+    ("www.apple.com", "17.253.144.10", 443),
+    ("gateway.icloud.com", "17.248.211.66", 443),
+    ("imap.mail.me.com", "17.42.251.41", 993),
+    ("smtp.mail.me.com", "17.42.251.56", 587),
+    ("www.google.com", "142.250.185.68", 443),
+    ("fonts.gstatic.com", "142.250.185.99", 443),
+    ("slack.com", "34.192.236.115", 443),
+    ("edge.slack-edge.com", "3.160.150.12", 443),
+    ("time.apple.com", "17.253.4.125", 123),
+    ("dns.google", "8.8.8.8", 53),
+    ("www.bbc.co.uk", "151.101.0.81", 443),
+    ("api.spotify.com", "35.186.224.25", 443),
+];
+
+const DEMO_APPS: [(&str, &str, &[usize]); 6] = [
+    (
+        "Safari",
+        "/Applications/Safari.app/Contents/MacOS/Safari",
+        &[0, 1, 2, 6, 7, 12],
+    ),
+    (
+        "Mail",
+        "/System/Applications/Mail.app/Contents/MacOS/Mail",
+        &[4, 5],
+    ),
+    (
+        "Slack",
+        "/Applications/Slack.app/Contents/MacOS/Slack",
+        &[8, 9],
+    ),
+    (
+        "Spotify",
+        "/Applications/Spotify.app/Contents/MacOS/Spotify",
+        &[13, 6],
+    ),
+    ("timed", "/usr/libexec/timed", &[10]),
+    ("mDNSResponder", "/usr/sbin/mDNSResponder", &[11]),
+];
+
+struct DemoSource {
+    clock: SystemClock,
+    seed: u64,
+}
+
+impl DemoSource {
+    fn new() -> Self {
+        Self {
+            clock: SystemClock,
+            seed: 0x5eed,
+        }
+    }
+
+    fn rand(&mut self, n: u64) -> u64 {
+        self.seed = self
+            .seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.seed >> 33) % n.max(1)
+    }
+}
+
+impl FlowSource for DemoSource {
+    fn poll(&mut self, max_wait: Duration) -> SourcePoll {
+        std::thread::sleep(max_wait.min(Duration::from_millis(200)));
+        let now = self.clock.now();
+        let mut events = Vec::new();
+        for _ in 0..(3 + self.rand(6)) {
+            let (name, path, hosts) = DEMO_APPS[self.rand(DEMO_APPS.len() as u64) as usize];
+            let (_, ip, port) = DEMO_HOSTS[hosts[self.rand(hosts.len() as u64) as usize]];
+            let proto = if port == 53 || port == 123 {
+                Protocol::Udp
+            } else {
+                Protocol::Tcp
+            };
+            let key = FlowKey {
+                protocol: proto,
+                local: Endpoint {
+                    ip: [192, 168, 1, 10].into(),
+                    port: Some(49152 + (name.len() as u16) * 97 + port % 13),
+                },
+                remote: Endpoint {
+                    ip: ip.parse().unwrap_or([0, 0, 0, 0].into()),
+                    port: Some(port),
+                },
+            };
+            let app = AppIdentity {
+                pid: 300 + name.len() as u32,
+                path: path.into(),
+                signing_id: Some(format!("com.example.{}", name.to_lowercase())),
+                team_id: None,
+                display_name: name.into(),
+            };
+            let incoming = self.rand(3) > 0;
+            let size = if incoming {
+                400 + self.rand(30_000)
+            } else {
+                80 + self.rand(1_500)
+            };
+            events.push(FlowEvent {
+                at: now,
+                key,
+                direction: if incoming {
+                    Direction::Incoming
+                } else {
+                    Direction::Outgoing
+                },
+                bytes: size,
+                packets: 1 + size / 1400,
+                app: Some(app),
+            });
+        }
+        SourcePoll::Events(events)
+    }
+}

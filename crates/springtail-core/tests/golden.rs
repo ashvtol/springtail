@@ -119,3 +119,45 @@ fn r_core_10_golden_pcap_mixed_protocols() {
 fn r_core_10_golden_pcap_many_hosts() {
     check("many_hosts");
 }
+
+/// R-MON-10: a capture recorded while monitoring can be exported and imported again
+/// with identical totals.
+#[test]
+fn r_mon_10_pcap_roundtrip() {
+    let local: Vec<IpAddr> = vec![
+        "192.168.1.10".parse().expect("v4"),
+        "fd00::10".parse().expect("v6"),
+    ];
+    let out = std::env::temp_dir().join(format!("springtail-export-{}.pcap", std::process::id()));
+    let src = PcapFileSource::open(
+        &fixtures().join("mixed.pcap"),
+        PacketClassifier::new(local.clone()),
+    )
+    .expect("open")
+    .with_recording(&out)
+    .expect("record");
+    let (tx, rx) = mpsc::channel();
+    Engine::new(
+        Box::new(src),
+        Arc::new(NoGeo),
+        Arc::new(FakeClock::at(0)),
+        tx,
+    )
+    .run();
+    let first = rx.try_iter().last().expect("snapshot");
+
+    let again = PcapFileSource::open(&out, PacketClassifier::new(local)).expect("reimport");
+    let (tx, rx) = mpsc::channel();
+    Engine::new(
+        Box::new(again),
+        Arc::new(NoGeo),
+        Arc::new(FakeClock::at(0)),
+        tx,
+    )
+    .run();
+    let second = rx.try_iter().last().expect("snapshot");
+    let _ = std::fs::remove_file(&out);
+
+    assert_eq!(first.totals, second.totals);
+    assert_eq!(first.connections, second.connections);
+}

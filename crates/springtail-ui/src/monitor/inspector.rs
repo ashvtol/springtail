@@ -51,8 +51,15 @@ pub fn format_time(ms: u64) -> String {
 impl Inspector {
     pub fn for_connection(c: &ConnectionInfo) -> Self {
         let app = c.app.as_ref();
-        let host = c.remote_name.clone().unwrap_or_else(|| c.key.remote.ip.to_string());
-        let asn = c.geo.asn.as_ref().map_or_else(|| "—".to_owned(), |a| format!("AS{} {}", a.number, a.name));
+        let host = c
+            .remote_name
+            .clone()
+            .unwrap_or_else(|| c.key.remote.ip.to_string());
+        let asn = c
+            .geo
+            .asn
+            .as_ref()
+            .map_or_else(|| "—".to_owned(), |a| format!("AS{} {}", a.number, a.name));
         let country = match (&c.geo.country, &c.geo.city) {
             (Some(cc), Some(city)) => format!("{cc} · {city}"),
             (Some(cc), None) => cc.to_string(),
@@ -62,12 +69,28 @@ impl Inspector {
             title: host.clone(),
             subtitle: app.map_or_else(|| "Unknown Process".to_owned(), |a| a.display_name.clone()),
             fields: vec![
-                ("App", app.map_or_else(|| "Unknown Process".to_owned(), |a| a.display_name.clone())),
-                ("App Path", app.map_or_else(|| "—".to_owned(), |a| a.path.display().to_string())),
-                ("Code Signature", app.and_then(|a| a.signing_id.clone()).unwrap_or_else(|| "—".into())),
+                (
+                    "App",
+                    app.map_or_else(|| "Unknown Process".to_owned(), |a| a.display_name.clone()),
+                ),
+                (
+                    "App Path",
+                    app.map_or_else(|| "—".to_owned(), |a| a.path.display().to_string()),
+                ),
+                (
+                    "Code Signature",
+                    app.and_then(|a| a.signing_id.clone())
+                        .unwrap_or_else(|| "—".into()),
+                ),
                 ("Remote Host", host),
                 ("IP Address", c.key.remote.ip.to_string()),
-                ("Port", c.key.remote.port.map_or_else(|| "—".to_owned(), |p| p.to_string())),
+                (
+                    "Port",
+                    c.key
+                        .remote
+                        .port
+                        .map_or_else(|| "—".to_owned(), |p| p.to_string()),
+                ),
                 ("Protocol", c.key.protocol.to_string()),
                 ("Service", c.service.to_string()),
                 ("Country", country),

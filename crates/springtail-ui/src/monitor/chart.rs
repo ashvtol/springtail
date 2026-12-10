@@ -22,7 +22,11 @@ impl TrafficSeries {
     /// Adds one snapshot's delta. Oldest points drop off past `CHART_POINTS`.
     pub fn push(&mut self, at_ms: u64, bytes_in: u64, bytes_out: u64, delta_ms: u64) {
         let secs = (delta_ms.max(1)) as f64 / 1000.0;
-        self.points.push_back(RatePoint { at_ms, in_per_sec: bytes_in as f64 / secs, out_per_sec: bytes_out as f64 / secs });
+        self.points.push_back(RatePoint {
+            at_ms,
+            in_per_sec: bytes_in as f64 / secs,
+            out_per_sec: bytes_out as f64 / secs,
+        });
         while self.points.len() > CHART_POINTS {
             self.points.pop_front();
         }
@@ -42,7 +46,10 @@ impl TrafficSeries {
 
     /// Largest rate in either direction (for the y axis), at least 1.
     pub fn peak(&self) -> f64 {
-        self.points.iter().map(|p| p.in_per_sec.max(p.out_per_sec)).fold(1.0, f64::max)
+        self.points
+            .iter()
+            .map(|p| p.in_per_sec.max(p.out_per_sec))
+            .fold(1.0, f64::max)
     }
 
     pub fn latest(&self) -> Option<RatePoint> {

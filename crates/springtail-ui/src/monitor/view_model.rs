@@ -21,7 +21,13 @@ pub enum SidebarItem {
 }
 
 impl SidebarItem {
-    pub const ALL: [SidebarItem; 5] = [Self::All, Self::Apps, Self::Domains, Self::Countries, Self::Favourites];
+    pub const ALL: [SidebarItem; 5] = [
+        Self::All,
+        Self::Apps,
+        Self::Domains,
+        Self::Countries,
+        Self::Favourites,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -158,16 +164,26 @@ pub fn registrable_domain(host: &str) -> String {
     }
     let n = labels.len();
     let sld = labels[n - 2];
-    let take = if labels[n - 1].len() == 2 && ["co", "com", "net", "org", "ac", "gov", "edu", "ne", "or"].contains(&sld) { 3 } else { 2 };
+    let take = if labels[n - 1].len() == 2
+        && ["co", "com", "net", "org", "ac", "gov", "edu", "ne", "or"].contains(&sld)
+    {
+        3
+    } else {
+        2
+    };
     labels[n.saturating_sub(take)..].join(".")
 }
 
 pub fn host_label(c: &ConnectionInfo) -> String {
-    c.remote_name.clone().unwrap_or_else(|| c.key.remote.ip.to_string())
+    c.remote_name
+        .clone()
+        .unwrap_or_else(|| c.key.remote.ip.to_string())
 }
 
 pub fn app_label(c: &ConnectionInfo) -> String {
-    c.app.as_ref().map_or_else(|| "Unknown Process".to_owned(), |a| a.display_name.clone())
+    c.app
+        .as_ref()
+        .map_or_else(|| "Unknown Process".to_owned(), |a| a.display_name.clone())
 }
 
 fn app_key(c: &ConnectionInfo) -> String {
@@ -175,13 +191,19 @@ fn app_key(c: &ConnectionInfo) -> String {
 }
 
 fn country_label(c: &ConnectionInfo) -> String {
-    c.geo.country.map_or_else(|| "Unknown".to_owned(), |cc| cc.to_string())
+    c.geo
+        .country
+        .map_or_else(|| "Unknown".to_owned(), |cc| cc.to_string())
 }
 
 fn dimension_value(d: Dimension, c: &ConnectionInfo) -> (String, String, Option<Favourite>) {
     // (grouping key, label, favourite handle)
     match d {
-        Dimension::App => (app_key(c), app_label(c), c.app.as_ref().map(|a| Favourite::App(a.key().0))),
+        Dimension::App => (
+            app_key(c),
+            app_label(c),
+            c.app.as_ref().map(|a| Favourite::App(a.key().0)),
+        ),
         Dimension::Domain => {
             let d = registrable_domain(&host_label(c));
             (d.clone(), d.clone(), Some(Favourite::Host(d)))
@@ -202,7 +224,12 @@ fn add(a: &mut Traffic, b: &Traffic) {
 }
 
 fn connection_detail(c: &ConnectionInfo) -> String {
-    let port = c.key.remote.port.map(|p| format!(" · port {p}")).unwrap_or_default();
+    let port = c
+        .key
+        .remote
+        .port
+        .map(|p| format!(" · port {p}"))
+        .unwrap_or_default();
     format!("{} · {}{port}", c.service, c.key.protocol)
 }
 
@@ -229,7 +256,12 @@ impl MonitorViewModel {
     /// New data from the core. Keeps selection, expansion and query (R-MON-02).
     pub fn apply_snapshot(&mut self, snap: &CoreSnapshot) {
         if snap.seq != self.last_seq {
-            self.chart.push(snap.taken_at.0, snap.delta.bytes_in, snap.delta.bytes_out, snap.delta_ms);
+            self.chart.push(
+                snap.taken_at.0,
+                snap.delta.bytes_in,
+                snap.delta.bytes_out,
+                snap.delta_ms,
+            );
             self.last_seq = snap.seq;
         }
         self.connections.clone_from(&snap.connections);
@@ -241,7 +273,9 @@ impl MonitorViewModel {
         self.grouping = match item {
             SidebarItem::Countries => Grouping::CountryDomainApp,
             SidebarItem::Domains => Grouping::DomainHostApp,
-            SidebarItem::All | SidebarItem::Apps | SidebarItem::Favourites => Grouping::AppDomainHost,
+            SidebarItem::All | SidebarItem::Apps | SidebarItem::Favourites => {
+                Grouping::AppDomainHost
+            }
         };
         self.rebuild();
     }
@@ -340,7 +374,12 @@ impl MonitorViewModel {
         let node = find(&self.tree, self.selected?)?;
         Some(match node.connection {
             Some(ix) => Inspector::for_connection(&self.connections[ix]),
-            None => Inspector::for_group(&node.label, group_title(&node.kind), node.traffic, count_leaves(node)),
+            None => Inspector::for_group(
+                &node.label,
+                group_title(&node.kind),
+                node.traffic,
+                count_leaves(node),
+            ),
         })
     }
 
@@ -356,7 +395,8 @@ impl MonitorViewModel {
         let app = c.app.as_ref();
         [
             app_label(c),
-            app.map(|a| a.path.to_string_lossy().into_owned()).unwrap_or_default(),
+            app.map(|a| a.path.to_string_lossy().into_owned())
+                .unwrap_or_default(),
             host_label(c),
             c.key.remote.ip.to_string(),
             port,
@@ -372,7 +412,9 @@ impl MonitorViewModel {
     fn is_favourite_connection(&self, c: &ConnectionInfo) -> bool {
         let host = host_label(c);
         let favs = &self.favourites;
-        c.app.as_ref().is_some_and(|a| favs.contains(&Favourite::App(a.key().0)))
+        c.app
+            .as_ref()
+            .is_some_and(|a| favs.contains(&Favourite::App(a.key().0)))
             || favs.contains(&Favourite::Host(host.clone()))
             || favs.contains(&Favourite::Host(registrable_domain(&host)))
             || favs.contains(&Favourite::Service(c.service.to_string()))
@@ -382,7 +424,8 @@ impl MonitorViewModel {
         let visible: Vec<usize> = (0..self.connections.len())
             .filter(|&i| {
                 let c = &self.connections[i];
-                self.matches(c) && (self.sidebar != SidebarItem::Favourites || self.is_favourite_connection(c))
+                self.matches(c)
+                    && (self.sidebar != SidebarItem::Favourites || self.is_favourite_connection(c))
             })
             .collect();
         let levels = self.grouping.levels();
@@ -396,7 +439,12 @@ impl MonitorViewModel {
                 .iter()
                 .map(|&i| {
                     let c = &self.connections[i];
-                    let port = c.key.remote.port.map(|p| format!(":{p}")).unwrap_or_default();
+                    let port = c
+                        .key
+                        .remote
+                        .port
+                        .map(|p| format!(":{p}"))
+                        .unwrap_or_default();
                     Node {
                         id: connection_id(c),
                         kind: RowKind::Connection,
@@ -416,7 +464,11 @@ impl MonitorViewModel {
         let mut groups: BTreeMap<String, (String, Option<Favourite>, Vec<usize>)> = BTreeMap::new();
         for &i in conns {
             let (key, label, fav) = dimension_value(dim, &self.connections[i]);
-            groups.entry(key).or_insert_with(|| (label, fav, Vec::new())).2.push(i);
+            groups
+                .entry(key)
+                .or_insert_with(|| (label, fav, Vec::new()))
+                .2
+                .push(i);
         }
         let mut nodes: Vec<Node> = groups
             .into_iter()
@@ -430,13 +482,21 @@ impl MonitorViewModel {
                 for &i in &members {
                     add(&mut traffic, &self.connections[i].traffic);
                 }
-                let country = if dim == Dimension::Country { Some(label.clone()) } else { None };
+                let country = if dim == Dimension::Country {
+                    Some(label.clone())
+                } else {
+                    None
+                };
                 let n = members.len();
                 Node {
                     id: hash_of(&p),
                     kind: RowKind::Group(dim),
                     label,
-                    detail: if n == 1 { "1 connection".into() } else { format!("{n} connections") },
+                    detail: if n == 1 {
+                        "1 connection".into()
+                    } else {
+                        format!("{n} connections")
+                    },
                     traffic,
                     favourite: fav,
                     country,
@@ -445,18 +505,37 @@ impl MonitorViewModel {
                 }
             })
             .collect();
-        nodes.sort_by(|a, b| a.label.to_lowercase().cmp(&b.label.to_lowercase()).then(a.id.cmp(&b.id)));
+        nodes.sort_by(|a, b| {
+            a.label
+                .to_lowercase()
+                .cmp(&b.label.to_lowercase())
+                .then(a.id.cmp(&b.id))
+        });
         nodes
     }
 
     fn flatten(&mut self) {
         let mut rows = Vec::with_capacity(self.connections.len());
-        flatten_into(&self.tree, 0, &self.expanded, self.expand_all, &self.favourites, &mut rows);
+        flatten_into(
+            &self.tree,
+            0,
+            &self.expanded,
+            self.expand_all,
+            &self.favourites,
+            &mut rows,
+        );
         self.rows = rows;
     }
 }
 
-fn flatten_into(nodes: &[Node], depth: usize, expanded: &HashSet<NodeId>, all: bool, favs: &Favourites, out: &mut Vec<Row>) {
+fn flatten_into(
+    nodes: &[Node],
+    depth: usize,
+    expanded: &HashSet<NodeId>,
+    all: bool,
+    favs: &Favourites,
+    out: &mut Vec<Row>,
+) {
     for n in nodes {
         let is_open = all || expanded.contains(&n.id);
         out.push(Row {
@@ -490,7 +569,11 @@ fn find(nodes: &[Node], id: NodeId) -> Option<&Node> {
 }
 
 fn count_leaves(n: &Node) -> usize {
-    if n.connection.is_some() { 1 } else { n.children.iter().map(count_leaves).sum() }
+    if n.connection.is_some() {
+        1
+    } else {
+        n.children.iter().map(count_leaves).sum()
+    }
 }
 
 fn group_title(kind: &RowKind) -> &'static str {

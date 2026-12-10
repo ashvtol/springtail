@@ -1,7 +1,10 @@
 use gpui::TestAppContext;
-use springtail_ui::app::{APP_NAME, MainWindow, main_window_options, open_main_window};
+use springtail_ui::app::{APP_NAME, main_window_options, open_main_window};
 use springtail_ui::control_center::ControlCenter;
+use springtail_ui::monitor::view::{MonitorFeed, MonitorWindow};
 use springtail_ui::status_item::FakeStatusItem;
+use springtail_ui::theme::{self, Appearance, FakeSystemAppearance};
+use std::rc::Rc;
 
 /// R-FND-03: launching opens a main window titled "Springtail".
 #[gpui::test]
@@ -10,10 +13,14 @@ fn r_fnd_03_main_window_opens(cx: &mut TestAppContext) {
     assert_eq!(title.as_deref(), Some(APP_NAME));
     assert_eq!(APP_NAME, "Springtail");
 
-    cx.update(open_main_window).detach();
+    let fake = Rc::new(FakeSystemAppearance(Appearance::light()));
+    cx.update(|cx| {
+        theme::install(fake.as_ref(), cx);
+        open_main_window(MonitorFeed::default(), fake.clone(), cx).detach();
+    });
     cx.run_until_parked();
     assert_eq!(cx.windows().len(), 1);
-    assert!(cx.windows()[0].downcast::<MainWindow>().is_some());
+    assert!(cx.windows()[0].downcast::<MonitorWindow>().is_some());
 }
 
 /// R-FND-04: clicking the status item opens the popover; clicking again closes it.

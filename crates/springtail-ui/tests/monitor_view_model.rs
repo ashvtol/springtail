@@ -1,11 +1,16 @@
 use rstest::rstest;
-use springtail_ui::monitor::fixtures::{conn, large, small, snapshot};
-use springtail_ui::monitor::favourites::{Favourite, Favourites, FavouritesFile};
 use springtail_ui::monitor::chart::CHART_POINTS;
-use springtail_ui::monitor::view_model::{Grouping, MonitorViewModel, RowKind, SidebarItem, registrable_domain};
+use springtail_ui::monitor::favourites::{Favourite, Favourites, FavouritesFile};
+use springtail_ui::monitor::fixtures::{conn, large, small, snapshot};
+use springtail_ui::monitor::view_model::{
+    Grouping, MonitorViewModel, RowKind, SidebarItem, registrable_domain,
+};
 
 fn labels(vm: &MonitorViewModel) -> Vec<String> {
-    vm.rows().iter().map(|r| format!("{}{}", "  ".repeat(r.depth), r.label)).collect()
+    vm.rows()
+        .iter()
+        .map(|r| format!("{}{}", "  ".repeat(r.depth), r.label))
+        .collect()
 }
 
 fn vm_with(snap: &springtail_core::snapshot::CoreSnapshot) -> MonitorViewModel {
@@ -18,7 +23,16 @@ fn vm_with(snap: &springtail_core::snapshot::CoreSnapshot) -> MonitorViewModel {
 #[test]
 fn r_mon_01_sidebar_sections() {
     let names: Vec<&str> = SidebarItem::ALL.iter().map(|s| s.label()).collect();
-    assert_eq!(names, ["All Connections", "Apps", "Domains", "Countries", "Favourites"]);
+    assert_eq!(
+        names,
+        [
+            "All Connections",
+            "Apps",
+            "Domains",
+            "Countries",
+            "Favourites"
+        ]
+    );
 }
 
 /// R-MON-02: selection survives a new snapshot, even when rows above it are added.
@@ -26,14 +40,25 @@ fn r_mon_01_sidebar_sections() {
 fn r_mon_02_selection_survives_update() {
     let mut vm = vm_with(&small());
     vm.set_expand_all(true);
-    let mail_ix = vm.rows().iter().position(|r| r.label == "imap.mail.me.com:993").expect("mail row");
+    let mail_ix = vm
+        .rows()
+        .iter()
+        .position(|r| r.label == "imap.mail.me.com:993")
+        .expect("mail row");
     vm.select_index(mail_ix);
     let id = vm.selected().expect("selected");
 
     // New snapshot: an extra app sorts above Mail and traffic numbers change.
     let mut next = small();
     next.seq = 2;
-    next.connections.push(conn(Some("Calendar"), Some("calendar.example.com"), "198.51.100.4", 443, Some("US"), (1, 1)));
+    next.connections.push(conn(
+        Some("Calendar"),
+        Some("calendar.example.com"),
+        "198.51.100.4",
+        443,
+        Some("US"),
+        (1, 1),
+    ));
     next.connections[3].traffic.bytes_in += 999;
     vm.apply_snapshot(&next);
 
@@ -48,7 +73,12 @@ fn r_mon_02_selection_survives_update() {
 #[test]
 fn r_mon_02_expansion_survives_update() {
     let mut vm = vm_with(&small());
-    let safari = vm.rows().iter().find(|r| r.label == "Safari").expect("safari").id;
+    let safari = vm
+        .rows()
+        .iter()
+        .find(|r| r.label == "Safari")
+        .expect("safari")
+        .id;
     vm.toggle_expanded(safari);
     let before = labels(&vm);
     let mut next = small();
@@ -113,8 +143,26 @@ fn r_mon_04_grouping_country_domain_app() {
 #[test]
 fn r_mon_04_grouping_totals_and_collapsed() {
     let vm = vm_with(&small());
-    let top: Vec<_> = vm.rows().iter().map(|r| (r.label.as_str(), r.traffic.bytes_in, r.expandable, r.expanded)).collect();
-    assert_eq!(top, [("Mail", 4000, true, false), ("Safari", 17900, true, false), ("Unknown Process", 64, true, false)]);
+    let top: Vec<_> = vm
+        .rows()
+        .iter()
+        .map(|r| {
+            (
+                r.label.as_str(),
+                r.traffic.bytes_in,
+                r.expandable,
+                r.expanded,
+            )
+        })
+        .collect();
+    assert_eq!(
+        top,
+        [
+            ("Mail", 4000, true, false),
+            ("Safari", 17900, true, false),
+            ("Unknown Process", 64, true, false)
+        ]
+    );
 }
 
 #[rstest]
@@ -142,7 +190,11 @@ fn r_mon_07_search_filters(#[case] q: &str, #[case] want_connections: usize) {
     let mut vm = vm_with(&small());
     vm.set_expand_all(true);
     vm.set_query(q);
-    let leaves = vm.rows().iter().filter(|r| r.kind == RowKind::Connection).count();
+    let leaves = vm
+        .rows()
+        .iter()
+        .filter(|r| r.kind == RowKind::Connection)
+        .count();
     assert_eq!(leaves, want_connections, "query {q:?}: {:?}", labels(&vm));
 }
 
@@ -151,10 +203,20 @@ fn r_mon_07_search_filters(#[case] q: &str, #[case] want_connections: usize) {
 fn r_mon_05_inspector_fields() {
     let mut vm = vm_with(&small());
     vm.set_expand_all(true);
-    let ix = vm.rows().iter().position(|r| r.label == "api.github.com:443").expect("row");
+    let ix = vm
+        .rows()
+        .iter()
+        .position(|r| r.label == "api.github.com:443")
+        .expect("row");
     vm.select_index(ix);
     let insp = vm.inspector().expect("inspector");
-    let get = |k: &str| insp.fields.iter().find(|(l, _)| *l == k).map(|(_, v)| v.as_str()).unwrap_or("<missing>");
+    let get = |k: &str| {
+        insp.fields
+            .iter()
+            .find(|(l, _)| *l == k)
+            .map(|(_, v)| v.as_str())
+            .unwrap_or("<missing>")
+    };
     assert_eq!(insp.title, "api.github.com");
     assert_eq!(get("App"), "Safari");
     assert_eq!(get("Code Signature"), "com.example.safari");
@@ -176,7 +238,10 @@ fn r_mon_05_inspector_for_group_and_none() {
     assert!(vm.inspector().is_none());
     vm.select_index(1); // Safari
     let insp = vm.inspector().expect("group inspector");
-    assert_eq!((insp.title.as_str(), insp.subtitle.as_str()), ("Safari", "App"));
+    assert_eq!(
+        (insp.title.as_str(), insp.subtitle.as_str()),
+        ("Safari", "App")
+    );
     assert_eq!(insp.fields[0], ("Connections", "3".to_owned()));
 }
 
@@ -194,7 +259,11 @@ fn r_mon_06_chart_series_window() {
     let chart = vm.chart();
     assert_eq!(chart.len(), CHART_POINTS);
     let first = chart.points().next().expect("first");
-    assert_eq!(first.in_per_sec, 21.0 * 1000.0 * 2.0, "oldest 20 points dropped; rate per second");
+    assert_eq!(
+        first.in_per_sec,
+        21.0 * 1000.0 * 2.0,
+        "oldest 20 points dropped; rate per second"
+    );
     assert_eq!(chart.latest().expect("latest").out_per_sec, 1000.0);
     // Re-applying the same snapshot does not add a point.
     let again = snapshot(CHART_POINTS as u64 + 20, vec![]);
@@ -206,14 +275,30 @@ fn r_mon_06_chart_series_window() {
 #[test]
 fn r_mon_09_favourite_toggle_persists() {
     let mut vm = vm_with(&small());
-    let mail = vm.rows().iter().position(|r| r.label == "Mail").expect("mail");
+    let mail = vm
+        .rows()
+        .iter()
+        .position(|r| r.label == "Mail")
+        .expect("mail");
     vm.select_index(mail);
     assert_eq!(vm.toggle_favourite_selected(), Some(true));
-    assert!(vm.rows().iter().find(|r| r.label == "Mail").expect("mail").favourite);
+    assert!(
+        vm.rows()
+            .iter()
+            .find(|r| r.label == "Mail")
+            .expect("mail")
+            .favourite
+    );
 
     vm.select_sidebar(SidebarItem::Favourites);
     vm.set_expand_all(true);
-    assert_eq!(vm.rows().iter().filter(|r| r.kind == RowKind::Connection).count(), 1);
+    assert_eq!(
+        vm.rows()
+            .iter()
+            .filter(|r| r.kind == RowKind::Connection)
+            .count(),
+        1
+    );
 
     let dir = std::env::temp_dir().join(format!("springtail-favs-{}", std::process::id()));
     let file = FavouritesFile(dir.join("favourites.json"));
@@ -222,7 +307,13 @@ fn r_mon_09_favourite_toggle_persists() {
     assert!(loaded.contains(&Favourite::App("com.example.mail".into())));
     let mut vm2 = MonitorViewModel::new(loaded);
     vm2.apply_snapshot(&small());
-    assert!(vm2.rows().iter().find(|r| r.label == "Mail").expect("mail").favourite);
+    assert!(
+        vm2.rows()
+            .iter()
+            .find(|r| r.label == "Mail")
+            .expect("mail")
+            .favourite
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -234,14 +325,23 @@ fn r_mon_03_view_model_10k_rows_budget() {
     let mut vm = MonitorViewModel::default();
     vm.set_expand_all(true);
     vm.apply_snapshot(&snap);
-    assert_eq!(vm.rows().iter().filter(|r| r.kind == RowKind::Connection).count(), 10_000);
+    assert_eq!(
+        vm.rows()
+            .iter()
+            .filter(|r| r.kind == RowKind::Connection)
+            .count(),
+        10_000
+    );
     let budget = if cfg!(debug_assertions) { 320 } else { 16 };
     let mut next = large(10_000);
     next.seq = 2;
     let t = std::time::Instant::now();
     vm.apply_snapshot(&next);
     let ms = t.elapsed().as_millis();
-    assert!(ms <= budget, "update of 10k rows took {ms} ms (budget {budget} ms)");
+    assert!(
+        ms <= budget,
+        "update of 10k rows took {ms} ms (budget {budget} ms)"
+    );
 }
 
 /// R-MON-03 + R-UI-09: keyboard navigation moves the selection and clamps at the ends.

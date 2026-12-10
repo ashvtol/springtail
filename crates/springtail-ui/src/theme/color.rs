@@ -63,3 +63,15 @@ impl From<Color> for gpui::Hsla {
         .into()
     }
 }
+
+impl From<Color> for gpui::Fill {
+    fn from(c: Color) -> Self {
+        gpui::Hsla::from(c).into()
+    }
+}
+
+impl From<Color> for gpui::Background {
+    fn from(c: Color) -> Self {
+        gpui::Hsla::from(c).into()
+    }
+}

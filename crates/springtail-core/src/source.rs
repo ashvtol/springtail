@@ -110,6 +110,7 @@ pub struct PcapFileSource {
     link: LinkType,
     classifier: PacketClassifier,
     batch: usize,
+    recording: Option<pcap::Savefile>,
 }
 
 impl PcapFileSource {
@@ -121,7 +122,14 @@ impl PcapFileSource {
             link,
             classifier,
             batch: 1024,
+            recording: None,
         })
+    }
+
+    /// Also writes every packet read to `path` (R-MON-10 export).
+    pub fn with_recording(mut self, path: &std::path::Path) -> Result<Self, pcap::Error> {
+        self.recording = Some(self.cap.savefile(path)?);
+        Ok(self)
     }
 }
 
@@ -131,11 +139,19 @@ impl FlowSource for PcapFileSource {
         while events.len() < self.batch {
             match self.cap.next_packet() {
                 Ok(p) => {
+                    if let Some(rec) = self.recording.as_mut() {
+                        rec.write(&p);
+                    }
                     if let Some(parsed) = ParsedPacket::from_bytes(p.data, self.link) {
                         events.push(self.classifier.event(&parsed, ts(p.header)));
                     }
                 }
-                Err(pcap::Error::NoMorePackets) => break,
+                Err(pcap::Error::NoMorePackets) => {
+                    if let Some(rec) = self.recording.as_mut() {
+                        let _ = rec.flush();
+                    }
+                    break;
+                }
                 Err(e) => return SourcePoll::Failed(e.to_string()),
             }
         }
@@ -152,6 +168,7 @@ pub struct PcapLiveSource {
     cap: pcap::Capture<pcap::Active>,
     link: LinkType,
     classifier: PacketClassifier,
+    recording: Option<pcap::Savefile>,
 }
 
 impl PcapLiveSource {
@@ -177,7 +194,14 @@ impl PcapLiveSource {
             cap,
             link,
             classifier: PacketClassifier::new(local),
+            recording: None,
         })
+    }
+
+    /// Also writes every captured packet (256-byte snaplen) to `path` (R-MON-10 export).
+    pub fn with_recording(mut self, path: &std::path::Path) -> Result<Self, pcap::Error> {
+        self.recording = Some(self.cap.savefile(path)?);
+        Ok(self)
     }
 }
 
@@ -187,6 +211,9 @@ impl FlowSource for PcapLiveSource {
         loop {
             match self.cap.next_packet() {
                 Ok(p) => {
+                    if let Some(rec) = self.recording.as_mut() {
+                        rec.write(&p);
+                    }
                     if let Some(parsed) = ParsedPacket::from_bytes(p.data, self.link) {
                         events.push(self.classifier.event(&parsed, ts(p.header)));
                     }
@@ -194,7 +221,12 @@ impl FlowSource for PcapLiveSource {
                         break;
                     }
                 }
-                Err(pcap::Error::TimeoutExpired) => break,
+                Err(pcap::Error::TimeoutExpired) => {
+                    if let Some(rec) = self.recording.as_mut() {
+                        let _ = rec.flush();
+                    }
+                    break;
+                }
                 Err(e) => return SourcePoll::Failed(e.to_string()),
             }
         }

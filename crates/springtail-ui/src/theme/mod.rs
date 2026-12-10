@@ -58,3 +58,12 @@ pub fn theme(cx: &gpui::App) -> &Theme {
 
 #[cfg(test)]
 mod tests;
+
+/// Re-reads the system appearance and redraws every window (R-MON-08, R-UI-02).
+pub fn refresh(source: &dyn SystemAppearance, cx: &mut gpui::App) {
+    let next = Theme::from_appearance(source.current());
+    if cx.try_global::<Theme>() != Some(&next) {
+        cx.set_global(next);
+        cx.refresh_windows();
+    }
+}

@@ -5,4 +5,6 @@ pub mod chart;
 pub mod favourites;
 pub mod fixtures;
 pub mod inspector;
+pub mod search_field;
+pub mod view;
 pub mod view_model;
