@@ -7,7 +7,8 @@ use super::search_field::{SearchEvent, SearchField};
 use super::view_model::{MonitorViewModel, NodeId, Row, RowKind, SidebarItem, SortColumn};
 use crate::desktop::{self, MenuEntry};
 use crate::menus::{
-    Copy, Find, SelectAll, ToggleHistory, ToggleInspector, ToggleMap, ToggleSidebar,
+    Copy, Find, FocusNextPane, FocusPreviousPane, RevealInFinder, SelectAll, SortByDataIn,
+    SortByDataOut, SortByName, ToggleHistory, ToggleInspector, ToggleMap, ToggleSidebar,
 };
 use crate::monitor::history_view::{HistoryFeed, HistoryPanel};
 use crate::monitor::map::{LatLon, MapModel, World, system_home};
@@ -41,7 +42,17 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("right", ExpandRow, Some("ConnectionList")),
         KeyBinding::new("left", CollapseRow, Some("ConnectionList")),
         KeyBinding::new("cmd-d", ToggleFavourite, Some("ConnectionList")),
+        KeyBinding::new("up", SelectPrevious, Some("Sidebar")),
+        KeyBinding::new("down", SelectNext, Some("Sidebar")),
     ]
+}
+
+/// The parts of the window Tab moves between (R-UI-09), in Tab order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pane {
+    Search,
+    Sidebar,
+    List,
 }
 
 /// Where the window's data comes from.
@@ -65,6 +76,7 @@ pub struct MonitorWindow {
     favourites_file: Option<FavouritesFile>,
     search: Entity<SearchField>,
     list_focus: FocusHandle,
+    sidebar_focus: FocusHandle,
     scroll: UniformListScrollHandle,
     show_sidebar: bool,
     show_inspector: bool,
@@ -143,6 +155,7 @@ impl MonitorWindow {
             favourites_file: feed.favourites_file,
             search,
             list_focus,
+            sidebar_focus: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
             show_sidebar: saved.show_sidebar,
             show_inspector: saved.show_inspector,
@@ -295,12 +308,75 @@ impl MonitorWindow {
         }
     }
 
+    /// The pane holding keyboard focus, if any.
+    pub fn focused_pane(&self, window: &Window, cx: &App) -> Option<Pane> {
+        if self
+            .search
+            .read(cx)
+            .focus_handle(cx)
+            .contains_focused(window, cx)
+        {
+            Some(Pane::Search)
+        } else if self.sidebar_focus.contains_focused(window, cx) {
+            Some(Pane::Sidebar)
+        } else if self.list_focus.contains_focused(window, cx) {
+            Some(Pane::List)
+        } else {
+            None
+        }
+    }
+
+    /// R-UI-09: moves focus to the next (or previous) visible pane.
+    fn cycle_pane(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let panes: Vec<Pane> = [Pane::Search, Pane::Sidebar, Pane::List]
+            .into_iter()
+            .filter(|p| *p != Pane::Sidebar || self.show_sidebar)
+            .collect();
+        let n = panes.len();
+        let next = match self
+            .focused_pane(window, cx)
+            .and_then(|cur| panes.iter().position(|p| *p == cur))
+        {
+            Some(i) if forward => panes[(i + 1) % n],
+            Some(i) => panes[(i + n - 1) % n],
+            None => Pane::List,
+        };
+        self.focus_pane(next, window, cx);
+    }
+
+    fn focus_pane(&mut self, pane: Pane, window: &mut Window, cx: &mut Context<Self>) {
+        let handle = match pane {
+            Pane::Search => self.search.read(cx).focus_handle(cx),
+            Pane::Sidebar => self.sidebar_focus.clone(),
+            Pane::List => self.list_focus.clone(),
+        };
+        handle.focus(window, cx);
+        cx.notify();
+    }
+
+    fn move_sidebar(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let all = SidebarItem::ALL;
+        let cur = all
+            .iter()
+            .position(|i| *i == self.vm.sidebar())
+            .unwrap_or(0) as isize;
+        let next = (cur + delta).clamp(0, all.len() as isize - 1) as usize;
+        self.select_sidebar(all[next], cx);
+    }
+
     /// R-UI-08: a header click sorts by that column (again: the other way round).
     pub fn sort_by_column(&mut self, column: SortColumn, cx: &mut Context<Self>) {
         self.vm.sort_by_column(column);
         self.save_layout(cx);
         self.reveal_selection();
         cx.notify();
+    }
+
+    /// View ▸ Sort By: that column, in its natural direction.
+    fn set_sort_column(&mut self, column: SortColumn, cx: &mut Context<Self>) {
+        if self.vm.sort().column != column {
+            self.sort_by_column(column, cx);
+        }
     }
 
     fn copy_selection(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
@@ -504,7 +580,7 @@ impl MonitorWindow {
             )
     }
 
-    fn render_sidebar(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_sidebar(&self, focused: bool, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let p = &t.palette;
         let current = self.vm.sidebar();
         let bg = if t.translucent_materials {
@@ -517,6 +593,11 @@ impl MonitorWindow {
             .role(Role::List)
             .aria_label("Sidebar")
             .debug_selector(|| "sidebar".into())
+            .key_context("Sidebar")
+            .track_focus(&self.sidebar_focus)
+            .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.move_sidebar(-1, cx)))
+            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_sidebar(1, cx)))
+            .relative()
             .w(px(200.))
             .flex_none()
             .h_full()
@@ -560,9 +641,10 @@ impl MonitorWindow {
                     )
                     .child(item.label())
             }))
+            .when(focused, |d| d.child(focus_ring(t, "sidebar-focus-ring")))
     }
 
-    fn render_list(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_list(&self, focused: bool, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let p = t.palette.clone();
         let count = self.vm.rows().len();
         let sort = self.vm.sort();
@@ -673,8 +755,10 @@ impl MonitorWindow {
             .flex()
             .flex_col()
             .bg(p.content_background)
+            .relative()
             .child(header)
             .child(body)
+            .when(focused, |d| d.child(focus_ring(t, "list-focus-ring")))
     }
 
     fn render_row(
@@ -931,7 +1015,8 @@ impl Focusable for MonitorWindow {
 }
 
 impl Render for MonitorWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let focused = self.focused_pane(window, cx);
         let t = theme(cx).clone();
         let p = t.palette.clone();
         div()
@@ -940,7 +1025,33 @@ impl Render for MonitorWindow {
             .on_action(cx.listener(|this, _: &ToggleInspector, _, cx| this.toggle_inspector(cx)))
             .on_action(cx.listener(|this, _: &ToggleHistory, _, cx| this.toggle_history(cx)))
             .on_action(cx.listener(|this, _: &ToggleMap, _, cx| this.toggle_map(cx)))
-            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
+            .on_action(cx.listener(|this, _: &ToggleSidebar, window, cx| {
+                // Focus can't stay in a sidebar that's gone.
+                if this.focused_pane(window, cx) == Some(Pane::Sidebar) {
+                    this.focus_pane(Pane::List, window, cx);
+                }
+                this.toggle_sidebar(cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &FocusNextPane, window, cx| {
+                    this.cycle_pane(true, window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &FocusPreviousPane, window, cx| {
+                this.cycle_pane(false, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &RevealInFinder, _, cx| this.reveal_in_finder(cx)))
+            .on_action(
+                cx.listener(|this, _: &SortByName, _, cx| {
+                    this.set_sort_column(SortColumn::Name, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &SortByDataIn, _, cx| {
+                this.set_sort_column(SortColumn::DataIn, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SortByDataOut, _, cx| {
+                this.set_sort_column(SortColumn::DataOut, cx)
+            }))
             .on_action(cx.listener(|this, _: &Find, window, cx| {
                 let focus = this.search.read(cx).focus_handle(cx);
                 focus.focus(window, cx);
@@ -962,9 +1073,22 @@ impl Render for MonitorWindow {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .when(self.show_sidebar, |d| d.child(self.render_sidebar(&t, cx)))
-                    .child(self.render_list(&t, cx))
+                    .when(self.show_sidebar, |d| {
+                        d.child(self.render_sidebar(focused == Some(Pane::Sidebar), &t, cx))
+                    })
+                    .child(self.render_list(focused == Some(Pane::List), &t, cx))
                     .when(self.show_inspector, |d| d.child(self.render_inspector(&t))),
             )
     }
+}
+
+/// R-UI-09: the keyboard-focus ring drawn inside a focused pane, in the accent colour.
+fn focus_ring(t: &Theme, selector: &'static str) -> impl IntoElement {
+    div()
+        .debug_selector(move || selector.into())
+        .absolute()
+        .inset_0()
+        .border_2()
+        .rounded(px(2.))
+        .border_color(t.palette.accent.with_alpha(0.55))
 }

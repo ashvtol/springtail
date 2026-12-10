@@ -32,6 +32,12 @@ actions!(
         Minimize,
         Zoom,
         ShowHelp,
+        RevealInFinder,
+        SortByName,
+        SortByDataIn,
+        SortByDataOut,
+        FocusNextPane,
+        FocusPreviousPane,
     ]
 );
 
@@ -60,6 +66,10 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("cmd-2", ShowRules, None),
         KeyBinding::new("cmd-m", Minimize, None),
         KeyBinding::new("cmd-?", ShowHelp, None),
+        KeyBinding::new("cmd-r", RevealInFinder, None),
+        // R-UI-09: Tab moves between the monitor's panes.
+        KeyBinding::new("tab", FocusNextPane, Some("Monitor")),
+        KeyBinding::new("shift-tab", FocusPreviousPane, Some("Monitor")),
     ]
 }
 
@@ -85,6 +95,8 @@ pub fn app_menus() -> Vec<Menu> {
             MenuItem::action("Import Capture…", ImportPcap),
             MenuItem::action("Export Capture…", ExportPcap),
             MenuItem::separator(),
+            MenuItem::action("Reveal in Finder", RevealInFinder),
+            MenuItem::separator(),
             MenuItem::action("Close Window", CloseWindow),
         ]),
         Menu::new("Edit").items([
@@ -107,6 +119,12 @@ pub fn app_menus() -> Vec<Menu> {
             MenuItem::action("Toggle Inspector", ToggleInspector),
             MenuItem::action("Traffic History", ToggleHistory),
             MenuItem::action("World Map", ToggleMap),
+            MenuItem::separator(),
+            MenuItem::submenu(Menu::new("Sort By").items([
+                MenuItem::action("Name", SortByName),
+                MenuItem::action("Data In", SortByDataIn),
+                MenuItem::action("Data Out", SortByDataOut),
+            ])),
         ]),
         Menu::new("Window").items([
             MenuItem::action("Minimize", Minimize),
