@@ -8,6 +8,7 @@ use crate::menus::ShowMonitor;
 use crate::monitor::chart::TrafficSeries;
 use crate::monitor::inspector::{format_bytes, format_rate};
 use crate::theme::{Theme, theme};
+use gpui::Role;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Bounds, Context, DispatchPhase, Global, IntoElement, MouseExitEvent,
@@ -174,24 +175,28 @@ impl Render for ControlCenterPanel {
                     ))),
             )
             .child(
-                small_button(&t, "cc-edit", if editing { "Done" } else { "Edit" }).on_click(
-                    cx.listener(|this, _, _, cx| {
+                small_button(&t, "cc-edit", if editing { "Done" } else { "Edit" })
+                    .aria_label(if editing {
+                        "Done editing widgets"
+                    } else {
+                        "Edit widgets"
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
                         this.editing = !this.editing;
                         cx.notify();
-                    }),
-                ),
+                    })),
             )
             .child(match self.mode {
-                PanelMode::Popover => small_button(&t, "cc-detach", "Detach").on_click(
-                    cx.listener(|this, _, _, cx| {
+                PanelMode::Popover => small_button(&t, "cc-detach", "Detach")
+                    .aria_label("Detach into a floating window")
+                    .on_click(cx.listener(|this, _, _, cx| {
                         this.with_owner(cx, |center, cx| center.detach(cx));
-                    }),
-                ),
-                PanelMode::Detached => small_button(&t, "cc-attach", "Attach").on_click(
-                    cx.listener(|this, _, _, cx| {
+                    })),
+                PanelMode::Detached => small_button(&t, "cc-attach", "Attach")
+                    .aria_label("Attach to the menu bar")
+                    .on_click(cx.listener(|this, _, _, cx| {
                         this.with_owner(cx, |center, cx| center.attach(cx));
-                    }),
-                ),
+                    })),
             });
 
         let rows = layout.rows().into_iter().map(|row| {
@@ -220,6 +225,10 @@ impl Render for ControlCenterPanel {
                         &format!("cc-add-{}", kind.id()),
                         &format!("+ {}", kind.label()),
                     )
+                    .aria_label(SharedString::from(format!(
+                        "Add the {} widget",
+                        kind.label()
+                    )))
                     .on_click(move |_, _, cx| ControlCenterLayout::edit(cx, |l| l.add(kind)))
                 }))
         });
@@ -273,6 +282,8 @@ impl Render for ControlCenterPanel {
                     .border_color(p.separator)
                     .cursor_pointer()
                     .debug_selector(|| "control-center-open-monitor".into())
+                    .role(Role::Button)
+                    .aria_label("Open Network Monitor")
                     .on_click(cx.listener(|this, _, window, cx| {
                         window.dispatch_action(Box::new(ShowMonitor), cx);
                         if this.mode == PanelMode::Popover {
@@ -306,38 +317,50 @@ impl ControlCenterPanel {
                 .child(SharedString::from(summary.dns_lookups.to_string()))
                 .into_any_element(),
         };
-        let controls =
-            editing.then(|| {
-                let id = kind.id();
-                div()
-                    .flex()
-                    .gap(px(2.))
-                    .child(small_button(t, &format!("cc-up-{id}"), "↑").on_click(
-                        move |_, _, cx| ControlCenterLayout::edit(cx, |l| l.move_by(kind, -1)),
-                    ))
-                    .child(small_button(t, &format!("cc-down-{id}"), "↓").on_click(
-                        move |_, _, cx| ControlCenterLayout::edit(cx, |l| l.move_by(kind, 1)),
-                    ))
-                    .child(
-                        small_button(
-                            t,
-                            &format!("cc-size-{id}"),
-                            if w.size == WidgetSize::Full {
-                                "Narrow"
-                            } else {
-                                "Wide"
-                            },
-                        )
+        let controls = editing.then(|| {
+            let id = kind.id();
+            let name = kind.label();
+            let label = move |what: &str| SharedString::from(format!("{what} {name}"));
+            div()
+                .flex()
+                .gap(px(2.))
+                .child(
+                    small_button(t, &format!("cc-up-{id}"), "↑")
+                        .aria_label(label("Move up:"))
                         .on_click(move |_, _, cx| {
-                            ControlCenterLayout::edit(cx, |l| l.toggle_size(kind))
+                            ControlCenterLayout::edit(cx, |l| l.move_by(kind, -1))
                         }),
+                )
+                .child(
+                    small_button(t, &format!("cc-down-{id}"), "↓")
+                        .aria_label(label("Move down:"))
+                        .on_click(move |_, _, cx| {
+                            ControlCenterLayout::edit(cx, |l| l.move_by(kind, 1))
+                        }),
+                )
+                .child(
+                    small_button(
+                        t,
+                        &format!("cc-size-{id}"),
+                        if w.size == WidgetSize::Full {
+                            "Narrow"
+                        } else {
+                            "Wide"
+                        },
                     )
-                    .child(
-                        small_button(t, &format!("cc-remove-{id}"), "Remove").on_click(
-                            move |_, _, cx| ControlCenterLayout::edit(cx, |l| l.remove(kind)),
-                        ),
-                    )
-            });
+                    .aria_label(label("Change width:"))
+                    .on_click(move |_, _, cx| {
+                        ControlCenterLayout::edit(cx, |l| l.toggle_size(kind))
+                    }),
+                )
+                .child(
+                    small_button(t, &format!("cc-remove-{id}"), "Remove")
+                        .aria_label(label("Remove"))
+                        .on_click(move |_, _, cx| {
+                            ControlCenterLayout::edit(cx, |l| l.remove(kind))
+                        }),
+                )
+        });
         let selector = format!("cc-widget-{}", kind.id());
         div()
             .debug_selector(move || selector.clone())
@@ -590,5 +613,6 @@ fn small_button(t: &Theme, id: &str, label: &str) -> gpui::Stateful<gpui::Div> {
         .bg(p.window_background)
         .text_size(px(t.typography.caption))
         .cursor_pointer()
+        .role(Role::Button)
         .child(SharedString::from(label.to_owned()))
 }

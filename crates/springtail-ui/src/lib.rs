@@ -7,6 +7,7 @@ pub mod app;
 pub mod capture;
 pub mod control_center;
 pub mod desktop;
+pub mod empty;
 pub mod icons;
 pub mod material;
 pub mod menus;

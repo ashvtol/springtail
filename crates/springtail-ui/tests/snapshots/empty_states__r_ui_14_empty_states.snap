@@ -1,0 +1,33 @@
+---
+source: crates/springtail-ui/tests/empty_states.rs
+expression: text
+---
+[list, nothing yet]
+No Connections Yet
+Connections appear here as apps on this Mac use the network.
+next step: —
+
+[list, search]
+No Matches
+No connection matches “zoom”. Try fewer words, or a token such as app:, host: or since:1h.
+next step: Clear Search
+
+[list, favourites]
+No Favourites Yet
+Select an app, domain or host and press ⌘D to star it. Starred items are listed here.
+next step: Show All Connections
+
+[list, capture failed]
+Can't Show Connections
+Springtail can't read network traffic.
+next step: —
+
+[inspector]
+No Selection
+Select a connection to see its details.
+next step: —
+
+[history]
+No Traffic
+No traffic was recorded in this period. Choose a longer period to look further back.
+next step: —

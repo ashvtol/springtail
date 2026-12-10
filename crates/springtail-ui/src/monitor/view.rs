@@ -782,7 +782,7 @@ impl MonitorWindow {
                     )),
             );
         let body = if count == 0 {
-            self.render_empty(t).into_any_element()
+            self.render_empty(t, cx).into_any_element()
         } else {
             uniform_list(
                 "connection-rows",
@@ -903,6 +903,8 @@ impl MonitorWindow {
             .child(
                 div()
                     .id(("disclosure", id.0))
+                    .role(Role::Button)
+                    .aria_label(if row.expanded { "Collapse" } else { "Expand" })
                     .w(px(14.))
                     .text_color(fg2)
                     .when(expandable, |d| {
@@ -973,21 +975,10 @@ impl MonitorWindow {
             .into_any_element()
     }
 
-    fn render_empty(&self, t: &Theme) -> impl IntoElement {
+    fn render_empty(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let p = &t.palette;
-        let (title, body) = if !self.vm.query().is_empty() {
-            (
-                "No Matches".to_owned(),
-                format!("No connection matches “{}”.", self.vm.query()),
-            )
-        } else if let Some(status) = &self.status {
-            ("No Connections".to_owned(), status.clone())
-        } else {
-            (
-                "No Connections Yet".to_owned(),
-                "Connections appear here as apps on this Mac use the network.".to_owned(),
-            )
-        };
+        let e =
+            crate::empty::connections(self.vm.sidebar(), self.vm.query(), self.status.as_deref());
         div()
             .id("empty-state")
             .debug_selector(|| "empty-state".into())
@@ -1003,14 +994,39 @@ impl MonitorWindow {
                     .text_size(px(t.typography.title))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(p.secondary_label)
-                    .child(title),
+                    .child(e.title),
             )
             .child(
                 div()
                     .max_w(px(420.))
+                    .text_center()
                     .text_color(p.secondary_label)
-                    .child(body),
+                    .child(e.body),
             )
+            .when_some(e.action, |d, action| {
+                d.child(
+                    div()
+                        .id("empty-action")
+                        .debug_selector(|| "empty-action".into())
+                        .role(Role::Button)
+                        .aria_label(action.label())
+                        .mt(px(t.spacing.s))
+                        .px(px(t.spacing.m))
+                        .py(px(t.spacing.xs))
+                        .rounded(px(t.radius.control))
+                        .border_1()
+                        .border_color(p.separator)
+                        .bg(p.content_background)
+                        .hover(|s| s.bg(p.separator))
+                        .on_click(cx.listener(move |this, _, _, cx| match action {
+                            crate::empty::EmptyAction::ClearSearch => this.set_search_text("", cx),
+                            crate::empty::EmptyAction::ShowAllConnections => {
+                                this.select_sidebar(SidebarItem::All, cx)
+                            }
+                        }))
+                        .child(action.label()),
+                )
+            })
     }
 
     fn render_inspector(&self, t: &Theme) -> impl IntoElement {
@@ -1058,7 +1074,7 @@ impl MonitorWindow {
             None => div()
                 .pt(px(t.spacing.xl))
                 .text_color(p.secondary_label)
-                .child("Select a connection to see its details.")
+                .child(crate::empty::inspector().body)
                 .into_any_element(),
         };
         div()

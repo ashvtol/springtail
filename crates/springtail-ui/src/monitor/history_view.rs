@@ -5,6 +5,7 @@ use crate::monitor::history::{
 };
 use crate::monitor::inspector::format_bytes;
 use crate::theme::{Theme, theme};
+use gpui::Role;
 use gpui::prelude::*;
 use gpui::{
     Bounds, Context, DispatchPhase, IntoElement, MouseExitEvent, MouseMoveEvent, Pixels, Render,
@@ -181,6 +182,8 @@ impl HistoryPanel {
                 .px(px(t.spacing.m))
                 .py(px(2.))
                 .rounded(px(t.radius.control - 1.))
+                .role(Role::Button)
+                .aria_label(SharedString::from(format!("Show {}", range.label())))
                 .cursor_pointer()
                 .when(selected, |d| d.bg(p.accent).text_color(p.selected_text))
                 .on_click(cx.listener(move |this, _, _, cx| this.set_range(range, cx)))
@@ -193,6 +196,7 @@ impl HistoryPanel {
                 .px(px(t.spacing.s))
                 .text_color(if enabled { p.label } else { p.tertiary_label })
                 .when(enabled, |d| d.cursor_pointer())
+                .role(Role::Button)
                 .child(glyph)
         };
         let (total_in, total_out) = self.chart.total();
@@ -214,6 +218,7 @@ impl HistoryPanel {
             )
             .child(
                 arrow("history-previous", "‹", can_prev)
+                    .aria_label("Previous period")
                     .on_click(cx.listener(|this, _, _, cx| this.previous(cx))),
             )
             .child(
@@ -223,6 +228,7 @@ impl HistoryPanel {
             )
             .child(
                 arrow("history-next", "›", can_next)
+                    .aria_label("Next period")
                     .on_click(cx.listener(|this, _, _, cx| this.next(cx))),
             )
             .child(div().flex_1())
@@ -346,7 +352,7 @@ impl HistoryPanel {
                                 .items_center()
                                 .justify_center()
                                 .text_color(p.secondary_label)
-                                .child("No traffic was recorded in this period."),
+                                .child(crate::empty::history().body),
                         )
                     })
                     .when_some(self.hovered.zip(self.hover.clone()), |d, (i, info)| {
