@@ -61,6 +61,8 @@ pub struct ControlCenterPanel {
     /// Pointer position across the graph, 0..1, while hovering it.
     hover: Option<f32>,
     graph_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Popover material, with glass on macOS 26 (R-UI-06); `None` paints the colour.
+    backdrop: Option<gpui::NativeView>,
     _subscriptions: Vec<gpui::Subscription>,
 }
 
@@ -88,7 +90,18 @@ impl ControlCenterPanel {
                 this.was_active = active;
             }));
         }
+        let backdrop = {
+            use crate::material::{Surface, backdrop, glass_available, sidebar_material};
+            let t = theme(cx).clone();
+            let material = sidebar_material(t.translucent_materials, glass_available());
+            let view = backdrop(Surface::Panel, material, window, cx);
+            if let Some(v) = &view {
+                v.set_background(t.palette.window_background, cx);
+            }
+            view
+        };
         Self {
+            backdrop,
             owner,
             mode,
             editing: false,
@@ -252,7 +265,13 @@ impl Render for ControlCenterPanel {
             .flex_col()
             .gap(px(t.spacing.m))
             .p(px(t.spacing.l))
-            .bg(p.window_background)
+            .relative()
+            .map(
+                |d| match self.backdrop.clone().filter(|_| t.translucent_materials) {
+                    Some(view) => d.child(div().absolute().inset_0().child(view)),
+                    None => d.bg(p.window_background),
+                },
+            )
             .text_color(p.label)
             .text_size(px(t.typography.body))
             .font_family(crate::theme::SYSTEM_FONT)
@@ -306,6 +325,7 @@ impl ControlCenterPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = &t.palette;
+        let see_through = self.backdrop.is_some() && t.translucent_materials;
         let kind = w.kind;
         let body: AnyElement = match kind {
             WidgetKind::Rates => rates(t, summary).into_any_element(),
@@ -371,7 +391,12 @@ impl ControlCenterPanel {
             .gap(px(t.spacing.xs))
             .p(px(t.spacing.s))
             .rounded(px(t.radius.panel))
-            .bg(p.content_background)
+            // Over a material the cards let some of it through, like the system's tiles.
+            .bg(if see_through {
+                p.content_background.with_alpha(0.55)
+            } else {
+                p.content_background
+            })
             .when(editing, |d| {
                 d.border_1().border_color(p.accent.with_alpha(0.5))
             })

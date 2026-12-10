@@ -47,6 +47,37 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     ]
 }
 
+/// The system materials the monitor paints over, made on its first frame (they need the
+/// window). Each is `None` where the surface paints its own colour.
+#[derive(Default)]
+struct Backdrops {
+    made: bool,
+    sidebar: Option<gpui::NativeView>,
+    toolbar: Option<gpui::NativeView>,
+    buttons: Option<gpui::NativeView>,
+}
+
+impl Backdrops {
+    fn make(window: &mut Window, cx: &mut App) -> Self {
+        use crate::material::{Surface, backdrop, glass_available, sidebar_material};
+        let t = theme(cx).clone();
+        let material = sidebar_material(t.translucent_materials, glass_available());
+        let mut make = |surface, fallback: crate::theme::Color| {
+            let view = backdrop(surface, material, window, cx);
+            if let Some(v) = &view {
+                v.set_background(fallback, cx);
+            }
+            view
+        };
+        Self {
+            made: true,
+            sidebar: make(Surface::Sidebar, t.palette.sidebar_background),
+            toolbar: make(Surface::Toolbar, t.palette.window_background),
+            buttons: make(Surface::ToolbarButtons, t.palette.window_background),
+        }
+    }
+}
+
 /// The parts of the window Tab moves between (R-UI-09), in Tab order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
@@ -77,9 +108,8 @@ pub struct MonitorWindow {
     search: Entity<SearchField>,
     list_focus: FocusHandle,
     sidebar_focus: FocusHandle,
-    /// The AppKit material behind the sidebar (R-UI-03, R-UI-06), made on first use.
-    sidebar_backdrop: Option<gpui::NativeView>,
-    backdrop_tried: bool,
+    /// AppKit materials behind the sidebar and toolbar (R-UI-03, R-UI-06).
+    backdrops: Backdrops,
     scroll: UniformListScrollHandle,
     show_sidebar: bool,
     show_inspector: bool,
@@ -159,8 +189,7 @@ impl MonitorWindow {
             search,
             list_focus,
             sidebar_focus: cx.focus_handle(),
-            sidebar_backdrop: None,
-            backdrop_tried: false,
+            backdrops: Backdrops::default(),
             scroll: UniformListScrollHandle::new(),
             show_sidebar: saved.show_sidebar,
             show_inspector: saved.show_inspector,
@@ -489,7 +518,19 @@ impl MonitorWindow {
             .pr(px(t.spacing.l))
             .border_b_1()
             .border_color(p.separator)
-            .bg(p.window_background)
+            .relative()
+            .map(|d| {
+                match self
+                    .backdrops
+                    .toolbar
+                    .clone()
+                    .filter(|_| t.translucent_materials)
+                {
+                    // R-UI-06: the title-bar material shows through.
+                    Some(view) => d.child(div().absolute().inset_0().child(view)),
+                    None => d.bg(p.window_background),
+                }
+            })
             .child(
                 div()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -564,6 +605,28 @@ impl MonitorWindow {
             )
             .child(div().flex_1())
             .child(self.search.clone())
+            .child(self.render_toolbar_buttons(t, cx))
+    }
+
+    /// History, map and inspector toggles; on macOS 26 they share a glass capsule.
+    fn render_toolbar_buttons(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let capsule = self
+            .backdrops
+            .buttons
+            .clone()
+            .filter(|_| t.translucent_materials);
+        div()
+            .id("toolbar-buttons")
+            .debug_selector(|| "toolbar-buttons".into())
+            .relative()
+            .h(px(30.))
+            .px(px(2.))
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .when_some(capsule, |d, view| {
+                d.child(div().absolute().inset_0().child(view))
+            })
             .child(self.toolbar_button(
                 "toggle-history",
                 "Show or hide traffic history",
@@ -584,35 +647,16 @@ impl MonitorWindow {
                 t,
                 cx,
             ))
-            .child(
-                div()
-                    .id("toggle-inspector")
-                    .role(Role::Button)
-                    .aria_label("Show or hide the inspector")
-                    .px(px(t.spacing.s))
-                    .h(px(26.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(t.radius.control))
-                    .text_color(if self.show_inspector {
-                        p.accent
-                    } else {
-                        p.secondary_label
-                    })
-                    .hover(|s| s.bg(p.separator))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_inspector(cx)))
-                    .child(symbol_or(
-                        crate::icons::symbols::INSPECTOR,
-                        "ⓘ",
-                        16.,
-                        if self.show_inspector {
-                            p.accent
-                        } else {
-                            p.secondary_label
-                        },
-                        cx,
-                    )),
-            )
+            .child(self.toolbar_button(
+                "toggle-inspector",
+                "Show or hide the inspector",
+                crate::icons::symbols::INSPECTOR,
+                "ⓘ",
+                self.show_inspector,
+                |this, cx| this.toggle_inspector(cx),
+                t,
+                cx,
+            ))
     }
 
     /// A toolbar toggle drawn as an SF Symbol, in the accent colour while on.
@@ -650,7 +694,8 @@ impl MonitorWindow {
         let current = self.vm.sidebar();
         // R-UI-03 / R-UI-06: the system material shows through when there is one.
         let backdrop = self
-            .sidebar_backdrop
+            .backdrops
+            .sidebar
             .clone()
             .filter(|_| t.translucent_materials);
         let bg = if backdrop.is_some() {
@@ -1143,16 +1188,8 @@ impl Focusable for MonitorWindow {
 impl Render for MonitorWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.focused_pane(window, cx);
-        if !self.backdrop_tried && self.show_sidebar {
-            self.backdrop_tried = true;
-            let material = crate::material::sidebar_material(
-                theme(cx).translucent_materials,
-                crate::material::glass_available(),
-            );
-            self.sidebar_backdrop = crate::material::sidebar_backdrop(material, window, cx);
-            if let Some(view) = &self.sidebar_backdrop {
-                view.set_background(theme(cx).palette.sidebar_background, cx);
-            }
+        if !self.backdrops.made {
+            self.backdrops = Backdrops::make(window, cx);
         }
         let t = theme(cx).clone();
         let p = t.palette.clone();
