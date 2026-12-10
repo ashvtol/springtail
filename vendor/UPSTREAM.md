@@ -10,6 +10,7 @@ moved into `crates/` (see `specs/001-core-extraction/MOVED.md`), not edited here
 **One deliberate change:** `resources/services/services.txt` is removed. Upstream generates it from
 nmap's `nmap-services`, which is under the Nmap Public Source License, not MIT/Apache. Springtail uses
 IANA's public-domain port registry instead (`scripts/update-services.py`). To build the vendored
-Sniffnet app itself, restore that file from the upstream commit above.
+Sniffnet app itself, restore that file from the upstream commit above; CI does this before running
+the fork's tests.
 
 Verified 10 Dec 2026 on macOS: `cargo test --locked` in `vendor/sniffnet` passes (254 + 2 tests), with the upstream `services.txt` in place.
