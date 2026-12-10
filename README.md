@@ -43,4 +43,6 @@ cargo xtask req-coverage                      # every approved requirement has a
 
 MIT or Apache-2.0, at your option. See [NOTICE.md](NOTICE.md) for third-party code and data, including Sniffnet.
 
+IP Geolocation by [DB-IP](https://db-ip.com): the bundled country and ASN databases are DB-IP Lite, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 Springtail is not affiliated with Objective Development, makers of Little Snitch.

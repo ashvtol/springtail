@@ -1,6 +1,6 @@
 //! Country, ASN and city lookup behind `GeoLookup` (R-CORE-04). Moved from Sniffnet's
 //! `mmdb/` (readers + entry types), with city and coordinates added.
-//! Supports MaxMind GeoLite2 and IPinfo databases.
+//! Reads MaxMind-format databases (the bundled DB-IP Lite files use it) and IPinfo databases.
 
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
@@ -69,10 +69,22 @@ impl Reader {
     }
 }
 
-pub const BUNDLED_COUNTRY_MMDB: &[u8] =
-    include_bytes!("../../../vendor/sniffnet/resources/DB/GeoLite2-Country.mmdb");
-pub const BUNDLED_ASN_MMDB: &[u8] =
-    include_bytes!("../../../vendor/sniffnet/resources/DB/GeoLite2-ASN.mmdb");
+/// DB-IP Lite country database (CC BY 4.0); see `data/geo/SOURCE.md`.
+pub const BUNDLED_COUNTRY_MMDB: &[u8] = include_bytes!("../data/geo/dbip-country-lite.mmdb");
+/// DB-IP Lite ASN database (CC BY 4.0); see `data/geo/SOURCE.md`.
+pub const BUNDLED_ASN_MMDB: &[u8] = include_bytes!("../data/geo/dbip-asn-lite.mmdb");
+
+/// Credit the bundled databases' licence requires wherever their results are shown.
+pub const BUNDLED_GEO_ATTRIBUTION: &str = "IP Geolocation by DB-IP (https://db-ip.com)";
+
+/// `database_type` of each bundled database, for checking where the data comes from.
+pub fn bundled_database_types() -> Vec<String> {
+    [BUNDLED_COUNTRY_MMDB, BUNDLED_ASN_MMDB]
+        .iter()
+        .filter_map(|bytes| maxminddb::Reader::from_source(*bytes).ok())
+        .map(|r| r.metadata().database_type.clone())
+        .collect()
+}
 
 /// mmdb-backed lookup. Each database is optional; a single IPinfo "lite" or
 /// "location" database can serve several roles.
@@ -100,7 +112,7 @@ fn open(path: &str) -> Result<Reader, GeoError> {
 }
 
 impl MmdbGeo {
-    /// The GeoLite2 country and ASN databases bundled with Sniffnet.
+    /// The DB-IP Lite country and ASN databases bundled with Springtail.
     pub fn bundled() -> Self {
         Self {
             country: maxminddb::Reader::from_source(BUNDLED_COUNTRY_MMDB)
@@ -123,7 +135,7 @@ impl MmdbGeo {
         Ok(self)
     }
 
-    /// City-level database (GeoLite2-City or IPinfo location). Optional.
+    /// City-level database (a MaxMind-format city database or IPinfo location). Optional.
     pub fn with_city_db(mut self, path: &str) -> Result<Self, GeoError> {
         self.city = Some(open(path)?);
         Ok(self)
@@ -153,9 +165,9 @@ impl GeoLookup for MmdbGeo {
     }
 }
 
-// ---- entry types (GeoLite2 and IPinfo field names) ----
+// ---- entry types (MaxMind-format and IPinfo field names) ----
 
-/// GeoLite2 has `country: {iso_code}`; IPinfo has `country: "Thailand"` plus `country_code`.
+/// MaxMind format has `country: {iso_code}`; IPinfo has `country: "Thailand"` plus `country_code`.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum CountryField<'a> {

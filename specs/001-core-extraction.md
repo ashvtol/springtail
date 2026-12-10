@@ -9,7 +9,7 @@ Sniffnet's backend is good, but about 65 files import `iced`, including some und
 - **R-CORE-01** `springtail-core` SHALL NOT depend on `iced`, `gpui` or any UI crate (checked by `cargo tree`).
 - **R-CORE-02** The core SHALL take flow events through a `FlowSource` trait, with a pcap implementation and a fake implementation.
 - **R-CORE-03** WHEN a flow event arrives, the core SHALL update per-connection, per-host, per-app, per-service and per-country byte and packet totals.
-- **R-CORE-04** The core SHALL look up country, ASN and (when the DB is present) city and lat/long for a remote IP through a `GeoLookup` trait backed by MaxMind/IPinfo mmdb.
+- **R-CORE-04** The core SHALL look up country, ASN and (when the DB is present) city and lat/long for a remote IP through a `GeoLookup` trait backed by mmdb files (bundled: DB-IP Lite country and ASN, CC BY 4.0; optional: a MaxMind-format or IPinfo city database).
 - **R-CORE-05** The core SHALL resolve reverse DNS asynchronously and SHALL NOT block flow accounting while waiting.
 - **R-CORE-06** The core SHALL map a port + protocol to a service name from IANA's port registry and to one of Sniffnet's 20 categories (Other when Sniffnet has none). _(Changed 10 Dec 2026 from "Sniffnet's 6000+ services": that list came from nmap and isn't MIT/Apache; see MOVED.md.)_
 - **R-CORE-07** The core SHALL parse IP blocklists (single IPs and CIDR) and domain blocklists (hosts file, plain list, AdGuard `||domain^`) and report invalid lines without failing.

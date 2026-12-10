@@ -10,7 +10,7 @@ Keep this up to date, so upstream fixes in `vendor/sniffnet` can be carried over
 | `networking/types/service_query.rs` | `src/service_query.rs` | Unchanged apart from the `Protocol` path. |
 | `networking/types/service.rs`, `service_category.rs` | `src/service.rs` | iced icons/tooltips removed. |
 | `networking/manage_packets.rs::get_service` | `Service::for_connection` | Same scoring (well-known port, remote bonus). Broadcast detection not carried over yet. |
-| `mmdb/{asn,country}.rs`, `mmdb/types/*` | `src/geo.rs` | Behind `GeoLookup`; city + coordinates added; GeoLite2 DBs embedded from `vendor/sniffnet/resources/DB`. |
+| `mmdb/{asn,country}.rs`, `mmdb/types/*` | `src/geo.rs` | Behind `GeoLookup`; city + coordinates added; embeds DB-IP Lite country + ASN databases from `crates/springtail-core/data/geo/` (GeoLite2 replaced on 10 Dec 2026 for licence reasons; see NOTICE.md). |
 | `networking/types/ip_blacklist.rs` | `src/blocklist.rs` (`IpBlocklist`) | Sync instead of tokio; reports invalid lines. Domain lists are new. |
 | `networking/parse_packets.rs` (per-packet accounting) | `src/source.rs` (`PacketClassifier`, `Pcap*Source`) + `src/accounting.rs` | Connections are bidirectional (one row per connection, Little Snitch style); golden tests compare per-direction totals with Sniffnet's. |
 | `networking/types/host.rs`, `data_info*.rs`, `info_traffic.rs` | `src/accounting.rs`, `src/snapshot.rs` | Replaced by `Traffic` and `CoreSnapshot`. |

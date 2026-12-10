@@ -36,6 +36,10 @@ fn r_fnd_01_workspace_members() {
     }
 }
 
+fn repo_root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
 fn repo_file(rel: &str) -> String {
     let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -87,4 +91,35 @@ fn r_fnd_06_sniffnet_fork_pinned_and_tested() {
         )),
         "CI must restore services.txt from the pinned commit"
     );
+}
+
+/// R-FND-06: MaxMind's GeoLite2 databases aren't in this repo (their licence requires
+/// deleting copies within 30 days of each update). CI gives the fork Springtail's DB-IP Lite
+/// databases under the file names Sniffnet expects.
+#[test]
+fn r_fnd_06_no_geolite_databases_in_tree() {
+    let root = repo_root();
+    for name in ["GeoLite2-Country.mmdb", "GeoLite2-ASN.mmdb"] {
+        assert!(
+            !root
+                .join("vendor/sniffnet/resources/DB")
+                .join(name)
+                .exists(),
+            "{name} must not be in the tree"
+        );
+    }
+    let geo = repo_file("crates/springtail-core/src/geo.rs");
+    assert!(!geo.contains("GeoLite2-Country.mmdb") && !geo.contains("GeoLite2-ASN.mmdb"));
+    let ci = repo_file(".github/workflows/ci.yml");
+    for (ours, theirs) in [
+        ("dbip-country-lite.mmdb", "GeoLite2-Country.mmdb"),
+        ("dbip-asn-lite.mmdb", "GeoLite2-ASN.mmdb"),
+    ] {
+        assert!(
+            ci.contains(&format!(
+                "crates/springtail-core/data/geo/{ours} vendor/sniffnet/resources/DB/{theirs}"
+            )),
+            "CI must copy {ours} into the fork as {theirs}"
+        );
+    }
 }

@@ -54,5 +54,11 @@ jobs:
       # pinned upstream commit just to build the fork (see vendor/UPSTREAM.md).
       - run: curl -fsSL -o resources/services/services.txt https://raw.githubusercontent.com/GyulyVGC/sniffnet/92eeafe66747ee7e20247912891a5df01a442ddc/resources/services/services.txt
         working-directory: vendor/sniffnet
+      # GeoLite2 isn't in this repo (its licence requires deleting copies within 30 days of
+      # each update); give the fork Springtail's DB-IP Lite databases under the names it expects.
+      - run: |
+          mkdir -p vendor/sniffnet/resources/DB
+          cp crates/springtail-core/data/geo/dbip-country-lite.mmdb vendor/sniffnet/resources/DB/GeoLite2-Country.mmdb
+          cp crates/springtail-core/data/geo/dbip-asn-lite.mmdb vendor/sniffnet/resources/DB/GeoLite2-ASN.mmdb
       - run: cargo test --locked
         working-directory: vendor/sniffnet

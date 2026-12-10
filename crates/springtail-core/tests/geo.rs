@@ -1,4 +1,6 @@
-use springtail_core::geo::{CountryCode, GeoLookup, MmdbGeo, NoGeo};
+use springtail_core::geo::{
+    BUNDLED_GEO_ATTRIBUTION, CountryCode, GeoLookup, MmdbGeo, NoGeo, bundled_database_types,
+};
 use std::net::IpAddr;
 
 fn mmdb(name: &str) -> String {
@@ -12,7 +14,22 @@ fn ip(s: &str) -> IpAddr {
     s.parse().expect("ip")
 }
 
-/// R-CORE-04: bundled GeoLite2 country + ASN (same expectations as Sniffnet's tests).
+/// R-CORE-04: the bundled databases are DB-IP Lite (CC BY 4.0), which may be shipped in the
+/// app with credit. GeoLite2 may not: its licence requires deleting copies within 30 days of
+/// each update.
+#[test]
+fn r_core_04_bundled_geo_is_dbip_lite() {
+    let types = bundled_database_types();
+    assert_eq!(types.len(), 2, "country and ASN: {types:?}");
+    // DB-IP labels its files "DBIP-…-Lite (compat=GeoLite2-…)": the format, not MaxMind's data.
+    for t in &types {
+        assert!(t.starts_with("DBIP-"), "{t} is a DB-IP database");
+    }
+    assert!(BUNDLED_GEO_ATTRIBUTION.contains("DB-IP"));
+    assert!(BUNDLED_GEO_ATTRIBUTION.contains("https://db-ip.com"));
+}
+
+/// R-CORE-04: bundled country + ASN lookups (same expectations as Sniffnet's tests).
 #[test]
 fn r_core_04_geo_bundled_country_and_asn() {
     let geo = MmdbGeo::bundled();
