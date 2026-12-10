@@ -6,5 +6,6 @@
 pub mod app;
 pub mod control_center;
 pub mod menus;
+pub mod monitor;
 pub mod status_item;
 pub mod theme;

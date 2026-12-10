@@ -1,0 +1,8 @@
+//! Network Monitor (spec 002). `view_model` is plain Rust and holds all behaviour;
+//! `view` renders it with GPUI.
+
+pub mod chart;
+pub mod favourites;
+pub mod fixtures;
+pub mod inspector;
+pub mod view_model;
