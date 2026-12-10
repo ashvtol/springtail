@@ -133,10 +133,19 @@ impl GeoLookup for MmdbGeo {
 
 // ---- entry types (GeoLite2 and IPinfo field names) ----
 
+/// GeoLite2 has `country: {iso_code}`; IPinfo has `country: "Thailand"` plus `country_code`.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum CountryField<'a> {
+    #[serde(borrow)]
+    Iso(IsoCode<'a>),
+    Name(#[allow(dead_code)] &'a str),
+}
+
 #[derive(Deserialize)]
 struct CountryEntry<'a> {
     #[serde(borrow, default)]
-    country: Option<IsoCode<'a>>,
+    country: Option<CountryField<'a>>,
     #[serde(default)]
     country_code: Option<&'a str>,
 }
@@ -148,7 +157,13 @@ struct IsoCode<'a> {
 
 impl CountryEntry<'_> {
     fn code(&self) -> Option<CountryCode> {
-        self.country.as_ref().and_then(|c| c.iso_code).or(self.country_code).and_then(CountryCode::parse)
+        self.country
+            .as_ref()
+            .and_then(|c| match c {
+                CountryField::Iso(i) => i.iso_code,
+                CountryField::Name(_) => None,
+            })
+            .or(self.country_code).and_then(CountryCode::parse)
     }
 }
 
