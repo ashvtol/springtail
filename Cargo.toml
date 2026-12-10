@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+exclude = ["vendor/sniffnet"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ashvtol/springtail"
+rust-version = "1.90"
+
+[workspace.dependencies]
+springtail-core = { path = "crates/springtail-core" }
+springtail-rules = { path = "crates/springtail-rules" }
+springtail-store = { path = "crates/springtail-store" }
+springtail-ipc = { path = "crates/springtail-ipc" }
+springtail-ffi = { path = "crates/springtail-ffi" }
+
+# GPUI: pinned exactly. Bump only in a dedicated task (see IMPLEMENTATION_PLAN §5).
+gpui = { package = "gpui-pre", version = "=0.3.16" }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16", features = ["font-kit", "runtime_shaders"] }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+log = "0.4"
+
+# dev
+rstest = "0.26"
+proptest = "1"
+insta = { version = "1", features = ["json", "yaml"] }
+criterion = "0.7"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+
+[profile.dev.package."*"]
+opt-level = 1
