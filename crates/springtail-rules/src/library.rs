@@ -131,6 +131,9 @@ pub struct Library {
     /// Named sets of processes rules can refer to (`Process::Group`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     app_groups: BTreeMap<String, Vec<Process>>,
+    /// When each rule was last created or edited (the "recently changed" filter).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    changed: BTreeMap<RuleId, Timestamp>,
 }
 
 impl Default for Library {
@@ -151,6 +154,7 @@ impl Default for Library {
             }],
             active: ProfileId(1),
             app_groups: BTreeMap::new(),
+            changed: BTreeMap::new(),
         }
     }
 }
@@ -305,6 +309,16 @@ impl Library {
             .position(|r| r.id == id)
             .ok_or(LibraryError::NoRule)?;
         Ok((group, i, g.rules.remove(i)))
+    }
+
+    /// Records that a rule was created or edited at `at`.
+    pub fn mark_changed(&mut self, id: RuleId, at: Timestamp) {
+        self.changed.insert(id, at);
+    }
+
+    /// When the rule was last created or edited, if known.
+    pub fn changed_at(&self, id: RuleId) -> Option<Timestamp> {
+        self.changed.get(&id).copied()
     }
 
     // ---- profiles ----

@@ -12,6 +12,7 @@ pub mod icons;
 pub mod material;
 pub mod menus;
 pub mod monitor;
+pub mod rules;
 pub mod status_item;
 pub mod theme;
 pub mod window_state;
