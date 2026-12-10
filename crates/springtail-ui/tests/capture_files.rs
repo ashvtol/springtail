@@ -24,3 +24,52 @@ fn r_mon_10_export_without_recording_explains() {
         .expect_err("missing recording");
     assert!(err.contains("No live capture"), "{err}");
 }
+
+/// R-HIS-01: live snapshots pass through to the window and land in the history file.
+#[test]
+fn r_his_01_live_feed_is_recorded_to_history() {
+    use springtail_store::{Dimension, HistoryStore, Resolution};
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("nested/history.sqlite");
+    let (tx, rx) = std::sync::mpsc::channel();
+    let out = springtail_ui::capture::with_history(rx, &path);
+    let snap = springtail_ui::monitor::fixtures::small();
+    tx.send(snap.clone()).expect("send");
+    drop(tx);
+    assert_eq!(out.iter().count(), 1, "snapshot reached the window");
+    // The writer finishes once its output side has drained and the input is closed.
+    let mut rows = vec![];
+    for _ in 0..100 {
+        if let Ok(store) = HistoryStore::open(&path) {
+            rows = store
+                .series(
+                    Resolution::Day,
+                    Dimension::App,
+                    None,
+                    springtail_core::model::Timestamp(0),
+                    springtail_core::model::Timestamp(u64::MAX / 2),
+                )
+                .expect("series");
+            if !rows.is_empty() {
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let want: u64 = snap.apps.iter().map(|a| a.traffic.bytes_in).sum();
+    assert_eq!(rows.iter().map(|r| r.bytes_in).sum::<u64>(), want);
+}
+
+/// R-HIS-01: if the history file can't be opened, the window still gets its snapshots.
+#[test]
+fn r_his_01_history_failure_keeps_feed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let blocker = dir.path().join("file");
+    std::fs::write(&blocker, "not a folder").expect("write");
+    let (tx, rx) = std::sync::mpsc::channel();
+    let out = springtail_ui::capture::with_history(rx, &blocker.join("history.sqlite"));
+    tx.send(springtail_ui::monitor::fixtures::small())
+        .expect("send");
+    drop(tx);
+    assert_eq!(out.iter().count(), 1);
+}

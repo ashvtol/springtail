@@ -4,8 +4,10 @@
 //! [`HistoryStore::prune`] drops rows past each rollup's retention. Buckets are UTC.
 
 mod recorder;
+mod writer;
 
 pub use recorder::Recorder;
+pub use writer::{Batcher, FLUSH_EVERY_MS, HistoryTee, PRUNE_EVERY_MS, record_history};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use springtail_core::model::Timestamp;

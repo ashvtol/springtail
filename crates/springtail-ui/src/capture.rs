@@ -24,6 +24,36 @@ pub fn support_dir() -> PathBuf {
     })
 }
 
+/// Traffic history database (S6, R-HIS-01).
+pub fn history_path() -> PathBuf {
+    support_dir().join("history.sqlite")
+}
+
+/// Records live snapshots into the history database at `path` on a background thread,
+/// passing every snapshot on. If the database can't be opened, `rx` comes back unchanged.
+pub fn with_history(
+    rx: mpsc::Receiver<springtail_core::snapshot::CoreSnapshot>,
+    path: &Path,
+) -> mpsc::Receiver<springtail_core::snapshot::CoreSnapshot> {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    match springtail_store::HistoryStore::open(path) {
+        // A spawn failure consumes `rx`; it only happens when the OS refuses threads.
+        Ok(store) => match springtail_store::record_history(rx, store) {
+            Ok(tee) => tee.snapshots,
+            Err(e) => {
+                log::error!("could not start the history thread: {e}");
+                mpsc::channel().1
+            }
+        },
+        Err(e) => {
+            log::warn!("traffic history is off: {e}");
+            rx
+        }
+    }
+}
+
 /// Where the live capture is recorded for File ▸ Export Capture (R-MON-10).
 pub fn recording_path() -> PathBuf {
     support_dir().join("current-capture.pcap")
@@ -140,7 +170,12 @@ pub fn start_live(device: Option<&str>) -> MonitorFeed {
             }
         })
     });
-    feed(source.and_then(|s| spawn(Box::new(s), Arc::new(SystemResolver))))
+    // Only live traffic goes into history; demos and imported files don't.
+    feed(
+        source
+            .and_then(|s| spawn(Box::new(s), Arc::new(SystemResolver)))
+            .map(|rx| with_history(rx, &history_path())),
+    )
 }
 
 /// Replays a capture file (File ▸ Import Capture…).

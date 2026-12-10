@@ -5254,6 +5254,7 @@ dependencies = [
 name = "springtail-store"
 version = "0.1.0"
 dependencies = [
+ "log",
  "proptest",
  "rusqlite",
  "springtail-core",
@@ -5280,6 +5281,8 @@ dependencies = [
  "serde",
  "serde_json",
  "springtail-core",
+ "springtail-store",
+ "tempfile",
 ]
 
 [[package]]

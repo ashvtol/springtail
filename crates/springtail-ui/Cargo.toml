@@ -14,6 +14,7 @@ dev-screenshot = ["gpui/test-support", "gpui_platform/test-support"]
 
 [dependencies]
 springtail-core.workspace = true
+springtail-store.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 gpui.workspace = true
@@ -29,6 +30,7 @@ objc2-foundation = { version = "0.3", features = ["NSString", "NSThread", "NSGeo
 objc2-app-kit = { version = "0.3", features = ["NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSResponder", "NSImage", "NSCell", "NSButtonCell", "NSActionCell", "NSWindow", "NSGraphics", "NSColor", "NSColorSpace", "NSAppearance", "NSWorkspace", "objc2-core-foundation"] }
 
 [dev-dependencies]
+tempfile.workspace = true
 rstest.workspace = true
 insta.workspace = true
 criterion.workspace = true
