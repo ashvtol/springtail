@@ -370,6 +370,32 @@ impl MonitorViewModel {
     }
 
     /// Inspector content for the selected row (R-MON-05).
+    /// Connections the list currently shows (after sidebar and search filters).
+    pub fn connections_in_view(&self) -> Vec<&ConnectionInfo> {
+        let mut out = Vec::new();
+        for n in &self.tree {
+            self.collect_leaves(n, &mut out);
+        }
+        out
+    }
+
+    /// Connections under the selected row, or `None` when nothing is selected.
+    pub fn selected_connections(&self) -> Option<Vec<&ConnectionInfo>> {
+        let node = find(&self.tree, self.selected?)?;
+        let mut out = Vec::new();
+        self.collect_leaves(node, &mut out);
+        Some(out)
+    }
+
+    fn collect_leaves<'a>(&'a self, node: &Node, out: &mut Vec<&'a ConnectionInfo>) {
+        if let Some(ix) = node.connection {
+            out.extend(self.connections.get(ix));
+        }
+        for child in &node.children {
+            self.collect_leaves(child, out);
+        }
+    }
+
     pub fn inspector(&self) -> Option<Inspector> {
         let node = find(&self.tree, self.selected?)?;
         Some(match node.connection {

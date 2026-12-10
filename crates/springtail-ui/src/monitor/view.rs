@@ -5,8 +5,9 @@ use super::favourites::FavouritesFile;
 use super::inspector::{format_bytes, format_rate};
 use super::search_field::{SearchEvent, SearchField};
 use super::view_model::{MonitorViewModel, Row, RowKind, SidebarItem};
-use crate::menus::{Find, ToggleHistory, ToggleInspector, ToggleSidebar};
+use crate::menus::{Find, ToggleHistory, ToggleInspector, ToggleMap, ToggleSidebar};
 use crate::monitor::history_view::{HistoryFeed, HistoryPanel};
+use crate::monitor::map::{LatLon, MapModel, World, system_home};
 use crate::theme::{self, SYSTEM_FONT, SystemAppearance, Theme, theme};
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, IntoElement, KeyBinding, ParentElement,
@@ -65,6 +66,9 @@ pub struct MonitorWindow {
     show_inspector: bool,
     history_feed: Option<HistoryFeed>,
     history: Option<Entity<HistoryPanel>>,
+    show_map: bool,
+    /// The user's approximate location, looked up when the map first opens.
+    home: Option<Option<LatLon>>,
     _subscriptions: Vec<gpui::Subscription>,
 }
 
@@ -120,6 +124,8 @@ impl MonitorWindow {
             show_inspector: true,
             history_feed: feed.history,
             history: None,
+            show_map: false,
+            home: None,
             _subscriptions: subs,
         }
     }
@@ -144,6 +150,25 @@ impl MonitorWindow {
             self.history = Some(cx.new(|cx| HistoryPanel::new(feed, tz, cx)));
         }
         cx.notify();
+    }
+
+    pub fn toggle_map(&mut self, cx: &mut Context<Self>) {
+        self.show_map = !self.show_map;
+        if self.show_map && self.home.is_none() {
+            self.home = Some(system_home());
+        }
+        cx.notify();
+    }
+
+    /// What the map shows for the current list and selection (R-MAP-01, R-MAP-02).
+    pub fn map_model(&self) -> MapModel {
+        let selected = self.vm.selected_connections();
+        MapModel::build(
+            &self.vm.connections_in_view(),
+            selected.as_deref(),
+            World::bundled(),
+            self.home.flatten(),
+        )
     }
 
     pub fn inspector_visible(&self) -> bool {
@@ -716,6 +741,7 @@ impl Render for MonitorWindow {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ToggleHistory, _, cx| this.toggle_history(cx)))
+            .on_action(cx.listener(|this, _: &ToggleMap, _, cx| this.toggle_map(cx)))
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
                 this.show_sidebar = !this.show_sidebar;
                 cx.notify();
@@ -733,6 +759,9 @@ impl Render for MonitorWindow {
             .bg(p.window_background)
             .child(self.render_toolbar(&t, cx))
             .when_some(self.history.clone(), |d, h| d.child(h))
+            .when(self.show_map, |d| {
+                d.child(crate::monitor::map_view::render_map(self.map_model(), &t))
+            })
             .child(
                 div()
                     .flex()
