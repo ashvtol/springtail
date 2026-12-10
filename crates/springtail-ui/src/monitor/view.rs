@@ -5,7 +5,8 @@ use super::favourites::FavouritesFile;
 use super::inspector::{format_bytes, format_rate};
 use super::search_field::{SearchEvent, SearchField};
 use super::view_model::{MonitorViewModel, Row, RowKind, SidebarItem};
-use crate::menus::{Find, ToggleInspector, ToggleSidebar};
+use crate::menus::{Find, ToggleHistory, ToggleInspector, ToggleSidebar};
+use crate::monitor::history_view::{HistoryFeed, HistoryPanel};
 use crate::theme::{self, SYSTEM_FONT, SystemAppearance, Theme, theme};
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, IntoElement, KeyBinding, ParentElement,
@@ -45,6 +46,8 @@ pub struct MonitorFeed {
     /// Shown in the empty state, e.g. why capture could not start.
     pub status: Option<String>,
     pub favourites_file: Option<FavouritesFile>,
+    /// Traffic history for the history panel; `None` when not recorded (R-HIS-02).
+    pub history: Option<HistoryFeed>,
 }
 
 /// Width of the Data In / Data Out columns, shared by header and rows so they align.
@@ -60,6 +63,8 @@ pub struct MonitorWindow {
     scroll: UniformListScrollHandle,
     show_sidebar: bool,
     show_inspector: bool,
+    history_feed: Option<HistoryFeed>,
+    history: Option<Entity<HistoryPanel>>,
     _subscriptions: Vec<gpui::Subscription>,
 }
 
@@ -113,6 +118,8 @@ impl MonitorWindow {
             scroll: UniformListScrollHandle::new(),
             show_sidebar: true,
             show_inspector: true,
+            history_feed: feed.history,
+            history: None,
             _subscriptions: subs,
         }
     }
@@ -123,6 +130,20 @@ impl MonitorWindow {
 
     pub fn view_model_mut(&mut self) -> &mut MonitorViewModel {
         &mut self.vm
+    }
+
+    /// The history panel, while it is shown.
+    pub fn history_panel(&self) -> Option<Entity<HistoryPanel>> {
+        self.history.clone()
+    }
+
+    pub fn toggle_history(&mut self, cx: &mut Context<Self>) {
+        if self.history.take().is_none() {
+            let feed = self.history_feed.clone();
+            let tz = jiff::tz::TimeZone::system();
+            self.history = Some(cx.new(|cx| HistoryPanel::new(feed, tz, cx)));
+        }
+        cx.notify();
     }
 
     pub fn inspector_visible(&self) -> bool {
@@ -222,8 +243,10 @@ impl MonitorWindow {
                 div()
                     .id("traffic-chart")
                     .role(Role::Image)
-                    .aria_label("Traffic in the last five minutes")
+                    .aria_label("Traffic in the last five minutes. Click to show traffic history.")
                     .debug_selector(|| "traffic-chart".into())
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_history(cx)))
                     .w(px(240.))
                     .h(px(30.))
                     .rounded(px(t.radius.control))
@@ -692,6 +715,7 @@ impl Render for MonitorWindow {
                 this.show_inspector = !this.show_inspector;
                 cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &ToggleHistory, _, cx| this.toggle_history(cx)))
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
                 this.show_sidebar = !this.show_sidebar;
                 cx.notify();
@@ -708,6 +732,7 @@ impl Render for MonitorWindow {
             .text_color(p.label)
             .bg(p.window_background)
             .child(self.render_toolbar(&t, cx))
+            .when_some(self.history.clone(), |d, h| d.child(h))
             .child(
                 div()
                     .flex()

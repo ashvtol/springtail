@@ -25,6 +25,7 @@ actions!(
         Find,
         ToggleSidebar,
         ToggleInspector,
+        ToggleHistory,
         ShowMonitor,
         ShowRules,
         Minimize,
@@ -52,6 +53,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("cmd-f", Find, None),
         KeyBinding::new("alt-cmd-s", ToggleSidebar, None),
         KeyBinding::new("alt-cmd-i", ToggleInspector, None),
+        KeyBinding::new("cmd-y", ToggleHistory, None),
         KeyBinding::new("cmd-1", ShowMonitor, None),
         KeyBinding::new("cmd-2", ShowRules, None),
         KeyBinding::new("cmd-m", Minimize, None),
@@ -101,6 +103,7 @@ pub fn app_menus() -> Vec<Menu> {
             MenuItem::separator(),
             MenuItem::action("Toggle Sidebar", ToggleSidebar),
             MenuItem::action("Toggle Inspector", ToggleInspector),
+            MenuItem::action("Traffic History", ToggleHistory),
         ]),
         Menu::new("Window").items([
             MenuItem::action("Minimize", Minimize),

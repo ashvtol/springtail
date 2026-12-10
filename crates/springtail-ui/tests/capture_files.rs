@@ -73,3 +73,38 @@ fn r_his_01_history_failure_keeps_feed() {
     drop(tx);
     assert_eq!(out.iter().count(), 1);
 }
+
+/// R-HIS-02: demo mode gets a year of made-up history in its own file, seeded once.
+#[test]
+fn r_his_02_demo_history_is_seeded_once() {
+    use springtail_core::model::Timestamp;
+    use springtail_store::{Dimension, HistoryStore, Resolution};
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("demo-history.sqlite");
+    let now = Timestamp(1_796_860_800_000);
+    springtail_ui::capture::seed_demo_history(&path, now).expect("seed");
+    let total = |path: &std::path::Path| {
+        let store = HistoryStore::open(path).expect("open");
+        let days = store
+            .series(Resolution::Day, Dimension::App, None, Timestamp(0), now)
+            .expect("series");
+        let hours = store
+            .series(Resolution::Hour, Dimension::App, None, Timestamp(0), now)
+            .expect("series");
+        (
+            days.len(),
+            hours.len(),
+            days.iter().map(|d| d.bytes_in).sum::<u64>(),
+        )
+    };
+    let (days, hours, bytes) = total(&path);
+    assert!(days >= 364, "a year of days: {days}");
+    assert!(hours >= 89 * 24, "90 days of hours: {hours}");
+    springtail_ui::capture::seed_demo_history(&path, now).expect("seed again");
+    assert_eq!(total(&path).2, bytes, "second seed adds nothing");
+    assert_ne!(
+        springtail_ui::capture::demo_history_path(),
+        springtail_ui::capture::history_path(),
+        "demo never writes the real history"
+    );
+}

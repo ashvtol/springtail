@@ -4,6 +4,8 @@
 pub mod chart;
 pub mod favourites;
 pub mod fixtures;
+pub mod history;
+pub mod history_view;
 pub mod inspector;
 pub mod search_field;
 pub mod view;

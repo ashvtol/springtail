@@ -37,3 +37,13 @@ UI follows [008-ui-design-system](008-ui-design-system.md): the Log is a toolbar
 
 ## Tasks
 S6-T1 store + rollups · S6-T2 history chart · S6-T4 token search · S6-T5 map · S6-T6 Control Center widgets · S6-T7 widget layout + detach. (S6-T3 connection log and S6-T8 temporary allow moved to 006b.)
+
+## As built
+
+### History store and chart (S6-T1, S6-T2; 10 Dec 2026)
+- **Store** (`springtail-store`): byte totals per app, host and country in three rollup tables (minute, hour, day), keys interned in a `keys` table. Buckets are UTC. Schema version is `PRAGMA user_version`; a file from a newer Springtail is refused, never rewritten.
+- **Recording**: a `springtail-history` thread sits between the capture engine and the window, passes every snapshot on, turns cumulative totals into per-key deltas (a total that drops, or a key that was evicted and comes back, counts from zero), writes every 5 s of snapshot time and prunes hourly. History errors are logged; monitoring carries on (fail open).
+- **What is recorded**: live capture goes to `history.sqlite`. Demo mode uses its own `demo-history.sqlite`, seeded once with a year of made-up app traffic. Imported capture files are not recorded.
+- **Size** (R-HIS-03): a release-only test models a year of use (12 of 40 apps, 60 hosts and 12 countries active per minute; 300 new hosts a day) and measured 77.9 MB on disk.
+- **Chart**: opened with ⌘Y, View ▸ Traffic History, or a click on the live chart; it sits under the toolbar. Ranges are rolling windows that end with the current bucket: Day (24 hourly bars), Week (168 hourly), Month (30 daily), Year (365 daily). ‹ › page by one whole range, back as far as that resolution is kept (90 days of hours, a year of days). Labels use local time; daily bars are UTC days.
+- **Hover**: the bar under the pointer is found from the pointer's position over the chart (GPUI keeps the last pointer position when the pointer leaves the window, so per-bar hover never ends; a mouse-exit listener clears it). Shows the bar's time, in/out bytes and its top three apps.

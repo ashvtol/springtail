@@ -2,6 +2,7 @@
 //! S4 replaces pcap with the Network Extension as the main `FlowSource`.
 
 use crate::monitor::favourites::FavouritesFile;
+use crate::monitor::history_view::HistoryFeed;
 use crate::monitor::view::MonitorFeed;
 use springtail_core::Protocol;
 use springtail_core::clock::{Clock, SystemClock};
@@ -137,18 +138,38 @@ fn spawn(
 
 fn feed(
     rx: Result<mpsc::Receiver<springtail_core::snapshot::CoreSnapshot>, String>,
+    history: Option<HistoryFeed>,
 ) -> MonitorFeed {
     match rx {
         Ok(rx) => MonitorFeed {
             snapshots: Some(rx),
             status: None,
             favourites_file: FavouritesFile::default_location(),
+            history,
         },
         Err(status) => MonitorFeed {
             snapshots: None,
             status: Some(status),
             favourites_file: FavouritesFile::default_location(),
+            history,
         },
+    }
+}
+
+/// A read connection to the history database at `path` for the history panel.
+pub fn history_reader(path: &Path) -> Option<HistoryFeed> {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    match springtail_store::HistoryStore::open(path) {
+        Ok(store) => Some(HistoryFeed {
+            source: Arc::new(std::sync::Mutex::new(store)),
+            clock: Arc::new(SystemClock),
+        }),
+        Err(e) => {
+            log::warn!("traffic history can't be shown: {e}");
+            None
+        }
     }
 }
 
@@ -175,6 +196,7 @@ pub fn start_live(device: Option<&str>) -> MonitorFeed {
         source
             .and_then(|s| spawn(Box::new(s), Arc::new(SystemResolver)))
             .map(|rx| with_history(rx, &history_path())),
+        history_reader(&history_path()),
     )
 }
 
@@ -182,12 +204,86 @@ pub fn start_live(device: Option<&str>) -> MonitorFeed {
 pub fn start_file(path: &Path, local: Vec<IpAddr>) -> MonitorFeed {
     let source = PcapFileSource::open(path, PacketClassifier::new(local))
         .map_err(|e| format!("Could not open {}: {e}", path.display()));
-    feed(source.and_then(|s| spawn(Box::new(s), Arc::new(SystemResolver))))
+    feed(
+        source.and_then(|s| spawn(Box::new(s), Arc::new(SystemResolver))),
+        None,
+    )
 }
 
-/// Synthetic traffic for demos and screenshots (`--demo`).
+/// Demo mode's own history file, kept apart from the real one.
+pub fn demo_history_path() -> PathBuf {
+    support_dir().join("demo-history.sqlite")
+}
+
+/// Fills an empty history file with a year of made-up app traffic: busier in the day,
+/// quieter at weekends. Does nothing if the file already has data.
+pub fn seed_demo_history(
+    path: &Path,
+    now: springtail_core::model::Timestamp,
+) -> Result<(), String> {
+    use springtail_core::model::Timestamp;
+    use springtail_store::{Dimension, HistoryStore, Sample};
+    const HOUR: u64 = 3_600_000;
+    const DAY: u64 = 24 * HOUR;
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let mut store = HistoryStore::open(path).map_err(|e| e.to_string())?;
+    if store.key_count().map_err(|e| e.to_string())? > 0 {
+        return Ok(());
+    }
+    let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut rand = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % 1000
+    };
+    // Per-app share of a busy hour, in MB.
+    let apps: Vec<(&str, u64)> = DEMO_APPS
+        .iter()
+        .zip([40u64, 120, 25, 60, 1, 2])
+        .map(|((name, _, _), mb)| (*name, mb))
+        .collect();
+    // Busy hours follow local time.
+    let offset_ms = jiff::Timestamp::from_millisecond(now.0 as i64)
+        .map(|t| i64::from(jiff::tz::TimeZone::system().to_offset(t).seconds()) * 1000)
+        .unwrap_or(0);
+    let this_hour = now.0 - now.0 % HOUR;
+    let mut samples = Vec::new();
+    let mut at = this_hour - 365 * DAY;
+    while at < this_hour {
+        let local = (at as i64 + offset_ms).max(0) as u64;
+        let hour = (local % DAY) / HOUR;
+        let weekday = (local / DAY + 4) % 7; // 0 = Sunday
+        let weekend = if weekday == 0 || weekday == 6 { 3 } else { 10 };
+        let daytime = if (8..23).contains(&hour) { 10 } else { 1 };
+        for (name, mb) in &apps {
+            let bytes = mb * 1_000_000 * daytime * weekend / 100 * (500 + rand()) / 1000;
+            samples.push(Sample {
+                at: Timestamp(at),
+                dim: Dimension::App,
+                key: (*name).into(),
+                bytes_in: bytes,
+                bytes_out: bytes / 12,
+            });
+        }
+        at += HOUR;
+    }
+    store.record(&samples).map_err(|e| e.to_string())
+}
+
+/// Synthetic traffic for demos and screenshots (`--demo`), with its own history.
 pub fn start_demo() -> MonitorFeed {
-    feed(spawn(Box::new(DemoSource::new()), Arc::new(DemoResolver)))
+    let path = demo_history_path();
+    if let Err(e) = seed_demo_history(&path, SystemClock.now()) {
+        log::warn!("demo history not seeded: {e}");
+    }
+    feed(
+        spawn(Box::new(DemoSource::new()), Arc::new(DemoResolver))
+            .map(|rx| with_history(rx, &path)),
+        history_reader(&path),
+    )
 }
 
 struct DemoResolver;
