@@ -42,7 +42,9 @@ fn main() {
         };
         let window = open_main_window(feed, appearance, cx);
         #[cfg(feature = "dev-screenshot")]
-        if let Ok(path) = std::env::var("SPRINGTAIL_SCREENSHOT") {
+        if let Ok(path) = std::env::var("SPRINGTAIL_SCREENSHOT")
+            && std::env::var("SPRINGTAIL_SCREENSHOT_CC").is_err()
+        {
             dev_screenshot(window, path, cx);
         } else {
             window.detach_and_log_err(cx);
@@ -53,7 +55,23 @@ fn main() {
         #[cfg(target_os = "macos")]
         if let Some(mtm) = objc2::MainThreadMarker::new() {
             let mut item = springtail_ui::status_item::MacStatusItem::new(mtm);
-            let center = ControlCenter::start(&mut item, cx);
+            let center = ControlCenter::start(
+                &mut item,
+                Some(springtail_ui::control_center::layout::LayoutFile::default_location()),
+                cx,
+            );
+            #[cfg(feature = "dev-screenshot")]
+            if let (Ok(path), Ok(how)) = (
+                std::env::var("SPRINGTAIL_SCREENSHOT"),
+                std::env::var("SPRINGTAIL_SCREENSHOT_CC"),
+            ) {
+                dev_cc_screenshot(center.clone(), how, path, cx);
+            }
+            // Dev: SPRINGTAIL_DEV_DETACHED=1 opens the Control Center detached at launch.
+            #[cfg(feature = "dev-screenshot")]
+            if std::env::var("SPRINGTAIL_DEV_DETACHED").is_ok() {
+                center.update(cx, |c, cx| c.detach(cx));
+            }
             // The status item and its target must live as long as the app.
             std::mem::forget(item);
             std::mem::forget(center);
@@ -112,6 +130,69 @@ fn dev_screenshot(
             window.draw(cx).clear(cx);
             let result = window.render_to_image();
             match result {
+                Ok(img) => {
+                    if let Err(e) = img.save(&path) {
+                        eprintln!("screenshot save failed: {e}");
+                    }
+                }
+                Err(e) => eprintln!("screenshot failed: {e:#}"),
+            }
+        });
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
+}
+
+/// Dev hook: with `SPRINGTAIL_SCREENSHOT_CC=popover|detached` (optionally `,edit`), renders the
+/// Control Center instead of the monitor. `SPRINGTAIL_SCREENSHOT_CC_HOVER=0.6` points at that
+/// fraction of the graph.
+#[cfg(feature = "dev-screenshot")]
+fn dev_cc_screenshot(center: gpui::Entity<ControlCenter>, how: String, path: String, cx: &mut App) {
+    use springtail_ui::control_center::panel::ControlCenterPanel;
+    use std::time::Duration;
+    let detached = how.split(',').any(|h| h == "detached");
+    let edit = how.split(',').any(|h| h == "edit");
+    if how.split(',').any(|h| h == "halves") {
+        // A sample layout, not saved: Speed and DNS side by side.
+        use springtail_ui::control_center::layout::{WidgetKind, WidgetSize};
+        use springtail_ui::control_center::panel::ControlCenterLayout;
+        ControlCenterLayout::install(None, cx);
+        ControlCenterLayout::edit(cx, |l| {
+            l.move_by(WidgetKind::DnsLookups, -2);
+            l.set_size(WidgetKind::Rates, WidgetSize::Half);
+            l.set_size(WidgetKind::DnsLookups, WidgetSize::Half);
+        });
+    }
+    let hover: Option<f32> = std::env::var("SPRINGTAIL_SCREENSHOT_CC_HOVER")
+        .ok()
+        .and_then(|h| h.parse().ok());
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(Duration::from_secs(4)).await;
+        center.update(
+            cx,
+            |c, cx| {
+                if detached { c.detach(cx) } else { c.toggle(cx) }
+            },
+        );
+        cx.background_executor().timer(Duration::from_secs(1)).await;
+        let Some(handle) = cx.update(|cx| {
+            cx.windows()
+                .into_iter()
+                .filter_map(|w| w.downcast::<ControlCenterPanel>())
+                .next()
+        }) else {
+            return eprintln!("no Control Center window");
+        };
+        let _ = handle.update(cx, |panel, _, cx| {
+            panel.set_editing(edit, cx);
+            panel.set_hover(hover, cx);
+        });
+        cx.background_executor()
+            .timer(Duration::from_millis(500))
+            .await;
+        let _ = cx.update_window(handle.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+            match window.render_to_image() {
                 Ok(img) => {
                     if let Err(e) = img.save(&path) {
                         eprintln!("screenshot save failed: {e}");

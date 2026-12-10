@@ -1,6 +1,9 @@
 use gpui::{TestAppContext, VisualTestContext};
-use springtail_ui::control_center::{ControlCenter, ControlCenterSummary, LiveTraffic};
-use springtail_ui::monitor::fixtures::small;
+use springtail_ui::control_center::{
+    ControlCenter, ControlCenterSummary, GraphHover, LiveTraffic, graph_hover,
+};
+use springtail_ui::monitor::chart::TrafficSeries;
+use springtail_ui::monitor::fixtures::{conn, small, snapshot};
 use springtail_ui::status_item::FakeStatusItem;
 use springtail_ui::theme::{self, Appearance, FakeSystemAppearance};
 
@@ -32,7 +35,7 @@ fn r_fnd_04_popover_draws_content(cx: &mut TestAppContext) {
         LiveTraffic::publish(&small(), cx);
     });
     let mut item = FakeStatusItem::default();
-    let _center = cx.update(|cx| ControlCenter::start(&mut item, cx));
+    let _center = cx.update(|cx| ControlCenter::start(&mut item, None, cx));
     item.click();
     cx.run_until_parked();
     let window = cx.windows()[0];
@@ -53,7 +56,7 @@ fn open_popover(cx: &mut TestAppContext) -> (FakeStatusItem, gpui::Entity<Contro
         LiveTraffic::publish(&small(), cx);
     });
     let mut item = FakeStatusItem::default();
-    let center = cx.update(|cx| ControlCenter::start(&mut item, cx));
+    let center = cx.update(|cx| ControlCenter::start(&mut item, None, cx));
     item.click();
     cx.run_until_parked();
     assert!(center.read_with(cx, |c, _| c.is_open()), "opened");
@@ -107,4 +110,85 @@ fn r_fnd_04_open_monitor_button_closes_popover(cx: &mut TestAppContext) {
         !center.read_with(cx, |c, _| c.is_open()),
         "closed after action"
     );
+}
+
+/// R-CC-01: DNS lookups are the queries sent to port 53 (UDP or TCP) since capture started.
+#[test]
+fn r_cc_01_dns_lookup_count() {
+    let mut udp = conn(
+        None,
+        Some("dns.google"),
+        "8.8.8.8",
+        53,
+        Some("US"),
+        (900, 300),
+    );
+    udp.traffic.packets_out = 7;
+    udp.key.protocol = springtail_core::Protocol::Udp;
+    let mut tcp = conn(None, None, "1.1.1.1", 53, Some("AU"), (100, 100));
+    tcp.traffic.packets_out = 2;
+    let mut other = conn(
+        Some("Safari"),
+        None,
+        "140.82.112.6",
+        443,
+        Some("US"),
+        (100, 100),
+    );
+    other.traffic.packets_out = 50;
+    let s = ControlCenterSummary::from_snapshot(Some(&snapshot(1, vec![udp, tcp, other])));
+    assert_eq!(s.dns_lookups, 9);
+    assert_eq!(
+        ControlCenterSummary::from_snapshot(Some(&small())).dns_lookups,
+        0
+    );
+}
+
+/// R-CC-01: the graph keeps one point per new snapshot (a repeated snapshot adds nothing).
+#[gpui::test]
+fn r_cc_01_graph_series_follows_snapshots(cx: &mut TestAppContext) {
+    let mut a = small();
+    a.seq = 1;
+    let mut b = small();
+    b.seq = 2;
+    cx.update(|cx| {
+        LiveTraffic::publish(&a, cx);
+        LiveTraffic::publish(&a, cx);
+        LiveTraffic::publish(&b, cx);
+        let live = cx.global::<LiveTraffic>();
+        assert_eq!(live.series.len(), 2);
+        assert_eq!(live.summary.connections, 5);
+    });
+}
+
+/// R-CC-01: hovering the graph reads out the point under the pointer and how long ago it was.
+#[test]
+fn r_cc_01_graph_hover_reads_point() {
+    let mut s = TrafficSeries::default();
+    for i in 0..11u64 {
+        s.push(1_000_000 + i * 1000, i * 1000, i * 100, 1000);
+    }
+    assert_eq!(
+        graph_hover(&s, 0.0),
+        Some(GraphHover {
+            seconds_ago: 10,
+            in_per_sec: 0.0,
+            out_per_sec: 0.0
+        })
+    );
+    assert_eq!(
+        graph_hover(&s, 0.52),
+        Some(GraphHover {
+            seconds_ago: 5,
+            in_per_sec: 5000.0,
+            out_per_sec: 500.0
+        })
+    );
+    assert_eq!(graph_hover(&s, 1.0).map(|h| h.seconds_ago), Some(0));
+    assert_eq!(
+        graph_hover(&s, 7.0).map(|h| h.seconds_ago),
+        Some(0),
+        "clamped"
+    );
+    assert_eq!(graph_hover(&TrafficSeries::default(), 0.5), None);
 }

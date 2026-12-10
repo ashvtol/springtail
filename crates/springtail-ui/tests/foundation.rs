@@ -28,7 +28,7 @@ fn r_fnd_03_main_window_opens(cx: &mut TestAppContext) {
 fn r_fnd_04_status_item_toggles_popover(cx: &mut TestAppContext) {
     cx.update(|cx| theme::install(&FakeSystemAppearance(Appearance::light()), cx));
     let mut item = FakeStatusItem::default();
-    let center = cx.update(|cx| ControlCenter::start(&mut item, cx));
+    let center = cx.update(|cx| ControlCenter::start(&mut item, None, cx));
     assert_eq!(cx.windows().len(), 0);
 
     item.click();
