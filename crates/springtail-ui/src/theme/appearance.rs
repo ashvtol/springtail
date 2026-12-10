@@ -23,7 +23,11 @@ impl Appearance {
     }
 
     pub fn dark() -> Self {
-        Self { dark: true, accent: Color::rgb(0x0A84FF), ..Self::light() }
+        Self {
+            dark: true,
+            accent: Color::rgb(0x0A84FF),
+            ..Self::light()
+        }
     }
 }
 
@@ -48,7 +52,10 @@ pub use mac::MacSystemAppearance;
 mod mac {
     use super::{Appearance, SystemAppearance};
     use crate::theme::Color;
-    use objc2_app_kit::{NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSColor, NSColorSpace, NSWorkspace};
+    use objc2_app_kit::{
+        NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSColor, NSColorSpace,
+        NSWorkspace,
+    };
     use objc2_foundation::NSArray;
 
     /// Reads appearance, accent colour and accessibility display options from AppKit.
@@ -63,7 +70,11 @@ mod mac {
                     .bestMatchFromAppearancesWithNames(&names)
                     .is_some_and(|n| &*n == NSAppearanceNameDarkAqua)
             };
-            let base = if dark { Appearance::dark() } else { Appearance::light() };
+            let base = if dark {
+                Appearance::dark()
+            } else {
+                Appearance::light()
+            };
             let accent = NSColor::controlAccentColor()
                 .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
                 .map(|c| Color {

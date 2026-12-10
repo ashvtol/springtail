@@ -6,7 +6,9 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 
 /// Milliseconds since the Unix epoch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
 pub struct Timestamp(pub u64);
 
 impl Timestamp {
@@ -34,7 +36,11 @@ pub struct AppIdentity {
 impl AppIdentity {
     /// Stable key for per-app totals: one entry per executable, not per pid.
     pub fn key(&self) -> AppKey {
-        AppKey(self.signing_id.clone().unwrap_or_else(|| self.path.to_string_lossy().into_owned()))
+        AppKey(
+            self.signing_id
+                .clone()
+                .unwrap_or_else(|| self.path.to_string_lossy().into_owned()),
+        )
     }
 }
 
@@ -60,7 +66,11 @@ pub struct FlowKey {
 
 impl Ord for FlowKey {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        (self.protocol as u8, self.local, self.remote).cmp(&(other.protocol as u8, other.local, other.remote))
+        (self.protocol as u8, self.local, self.remote).cmp(&(
+            other.protocol as u8,
+            other.local,
+            other.remote,
+        ))
     }
 }
 
@@ -123,9 +133,16 @@ mod protocol_serde {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Protocol, D::Error> {
         let s = String::deserialize(d)?;
-        [Protocol::Tcp, Protocol::Udp, Protocol::Icmpv4, Protocol::Icmpv6, Protocol::Igmp, Protocol::Arp]
-            .into_iter()
-            .find(|p| p.to_string() == s)
-            .ok_or_else(|| serde::de::Error::custom(format!("unknown protocol {s}")))
+        [
+            Protocol::Tcp,
+            Protocol::Udp,
+            Protocol::Icmpv4,
+            Protocol::Icmpv6,
+            Protocol::Igmp,
+            Protocol::Arp,
+        ]
+        .into_iter()
+        .find(|p| p.to_string() == s)
+        .ok_or_else(|| serde::de::Error::custom(format!("unknown protocol {s}")))
     }
 }

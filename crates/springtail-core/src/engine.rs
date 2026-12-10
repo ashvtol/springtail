@@ -34,7 +34,12 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn new(source: Box<dyn FlowSource>, geo: Arc<dyn GeoLookup>, clock: Arc<dyn Clock>, tx: Sender<CoreSnapshot>) -> Self {
+    pub fn new(
+        source: Box<dyn FlowSource>,
+        geo: Arc<dyn GeoLookup>,
+        clock: Arc<dyn Clock>,
+        tx: Sender<CoreSnapshot>,
+    ) -> Self {
         let now = clock.now();
         Self {
             source,
@@ -96,7 +101,11 @@ impl Engine {
         if finished || now.saturating_sub(self.last_publish) >= self.interval_ms {
             self.publish(now, finished);
         }
-        if finished { Step::Finished } else { Step::Continue }
+        if finished {
+            Step::Finished
+        } else {
+            Step::Continue
+        }
     }
 
     /// Runs until the source finishes or the receiver is dropped.
@@ -105,7 +114,9 @@ impl Engine {
     }
 
     pub fn spawn(self) -> std::io::Result<std::thread::JoinHandle<()>> {
-        std::thread::Builder::new().name("springtail-engine".into()).spawn(move || self.run())
+        std::thread::Builder::new()
+            .name("springtail-engine".into())
+            .spawn(move || self.run())
     }
 
     fn publish(&mut self, now: Timestamp, finished: bool) {

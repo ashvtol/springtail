@@ -10,7 +10,12 @@ use springtail_core::service::{Service, ServiceCategory};
 #[case(22, Protocol::Tcp, "ssh", ServiceCategory::Remote)]
 #[case(25, Protocol::Tcp, "smtp", ServiceCategory::Email)]
 #[case(21, Protocol::Tcp, "ftp", ServiceCategory::Files)]
-fn r_core_06_service_lookup_known(#[case] port: u16, #[case] proto: Protocol, #[case] name: &str, #[case] cat: ServiceCategory) {
+fn r_core_06_service_lookup_known(
+    #[case] port: u16,
+    #[case] proto: Protocol,
+    #[case] name: &str,
+    #[case] cat: ServiceCategory,
+) {
     let s = Service::for_port(port, proto);
     assert_eq!(s.to_string(), name);
     assert!(matches!(s, Service::Name(_)));
@@ -20,16 +25,25 @@ fn r_core_06_service_lookup_known(#[case] port: u16, #[case] proto: Protocol, #[
 #[test]
 fn r_core_06_service_lookup_unknown_and_portless() {
     assert_eq!(Service::for_port(1, Protocol::Arp), Service::Unknown);
-    assert_eq!(Service::for_connection(Protocol::Icmpv4, None, None), Service::NotApplicable);
+    assert_eq!(
+        Service::for_connection(Protocol::Icmpv4, None, None),
+        Service::NotApplicable
+    );
     assert_eq!(Service::Unknown.category(), ServiceCategory::Other);
 }
 
 /// R-CORE-06: the remote well-known port wins over an ephemeral local port.
 #[test]
 fn r_core_06_service_lookup_connection_prefers_remote_well_known() {
-    assert_eq!(Service::for_connection(Protocol::Tcp, Some(52344), Some(443)), Service::Name("https"));
+    assert_eq!(
+        Service::for_connection(Protocol::Tcp, Some(52344), Some(443)),
+        Service::Name("https")
+    );
     // A local server on 22 answering a remote ephemeral port is still ssh.
-    assert_eq!(Service::for_connection(Protocol::Tcp, Some(22), Some(61000)), Service::Name("ssh"));
+    assert_eq!(
+        Service::for_connection(Protocol::Tcp, Some(22), Some(61000)),
+        Service::Name("ssh")
+    );
 }
 
 /// R-CORE-06: 20 categories plus Other, as in Sniffnet.

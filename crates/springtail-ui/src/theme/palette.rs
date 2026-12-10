@@ -30,8 +30,16 @@ pub struct Palette {
 
 impl Palette {
     pub fn for_appearance(a: &Appearance) -> Self {
-        let p = if a.dark { Self::dark(a.accent) } else { Self::light(a.accent) };
-        if a.increase_contrast { p.high_contrast(a.dark) } else { p }
+        let p = if a.dark {
+            Self::dark(a.accent)
+        } else {
+            Self::light(a.accent)
+        };
+        if a.increase_contrast {
+            p.high_contrast(a.dark)
+        } else {
+            p
+        }
     }
 
     fn light(accent: Color) -> Self {
@@ -80,7 +88,11 @@ impl Palette {
 
     /// Increase Contrast: opaque labels and stronger separators (R-UI-16).
     fn high_contrast(mut self, dark: bool) -> Self {
-        let ink = if dark { Color::rgb(0xFFFFFF) } else { Color::rgb(0x000000) };
+        let ink = if dark {
+            Color::rgb(0xFFFFFF)
+        } else {
+            Color::rgb(0x000000)
+        };
         self.label = ink;
         self.secondary_label = ink.with_alpha(0.8);
         self.tertiary_label = ink.with_alpha(0.65);

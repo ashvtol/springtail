@@ -3,7 +3,9 @@ use springtail_core::blocklist::{DomainBlocklist, IpBlocklist};
 use std::net::IpAddr;
 
 fn fixture(name: &str) -> String {
-    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/blocklists").join(name);
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/blocklists")
+        .join(name);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 
@@ -22,7 +24,10 @@ fn r_core_07_blocklist_ip_with_cidr() {
     assert!(!list.contains(&ip("1.2.4.1")));
     // the one prose line is reported, not fatal
     assert_eq!(report.invalid.len(), 1);
-    assert_eq!(report.invalid[0].text, "invalid text that should be ignored");
+    assert_eq!(
+        report.invalid[0].text,
+        "invalid text that should be ignored"
+    );
 }
 
 #[test]
@@ -47,7 +52,10 @@ fn r_core_07_blocklist_domains_hosts_file() {
     assert!(list.blocks("ads.example.com"));
     assert!(list.blocks("tracker.example.net"));
     assert!(!list.blocks("localhost"));
-    assert!(!list.blocks("sub.ads.example.com"), "hosts entries are exact");
+    assert!(
+        !list.blocks("sub.ads.example.com"),
+        "hosts entries are exact"
+    );
     assert_eq!(report.invalid.len(), 1);
     assert_eq!(report.invalid[0].line, 6);
 }

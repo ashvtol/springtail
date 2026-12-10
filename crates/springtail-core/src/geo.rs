@@ -69,8 +69,10 @@ impl Reader {
     }
 }
 
-pub const BUNDLED_COUNTRY_MMDB: &[u8] = include_bytes!("../../../vendor/sniffnet/resources/DB/GeoLite2-Country.mmdb");
-pub const BUNDLED_ASN_MMDB: &[u8] = include_bytes!("../../../vendor/sniffnet/resources/DB/GeoLite2-ASN.mmdb");
+pub const BUNDLED_COUNTRY_MMDB: &[u8] =
+    include_bytes!("../../../vendor/sniffnet/resources/DB/GeoLite2-Country.mmdb");
+pub const BUNDLED_ASN_MMDB: &[u8] =
+    include_bytes!("../../../vendor/sniffnet/resources/DB/GeoLite2-ASN.mmdb");
 
 /// mmdb-backed lookup. Each database is optional; a single IPinfo "lite" or
 /// "location" database can serve several roles.
@@ -91,15 +93,22 @@ pub struct GeoError {
 fn open(path: &str) -> Result<Reader, GeoError> {
     maxminddb::Reader::open_readfile(path)
         .map(Reader::Owned)
-        .map_err(|source| GeoError { path: path.to_owned(), source })
+        .map_err(|source| GeoError {
+            path: path.to_owned(),
+            source,
+        })
 }
 
 impl MmdbGeo {
     /// The GeoLite2 country and ASN databases bundled with Sniffnet.
     pub fn bundled() -> Self {
         Self {
-            country: maxminddb::Reader::from_source(BUNDLED_COUNTRY_MMDB).ok().map(Reader::Static),
-            asn: maxminddb::Reader::from_source(BUNDLED_ASN_MMDB).ok().map(Reader::Static),
+            country: maxminddb::Reader::from_source(BUNDLED_COUNTRY_MMDB)
+                .ok()
+                .map(Reader::Static),
+            asn: maxminddb::Reader::from_source(BUNDLED_ASN_MMDB)
+                .ok()
+                .map(Reader::Static),
             city: None,
         }
     }
@@ -123,11 +132,24 @@ impl MmdbGeo {
 
 impl GeoLookup for MmdbGeo {
     fn lookup(&self, ip: IpAddr) -> GeoInfo {
-        let country = self.country.as_ref().and_then(|r| r.lookup::<CountryEntry>(ip)).and_then(|e| e.code());
-        let asn = self.asn.as_ref().and_then(|r| r.lookup::<AsnEntry>(ip)).and_then(|e| e.asn());
+        let country = self
+            .country
+            .as_ref()
+            .and_then(|r| r.lookup::<CountryEntry>(ip))
+            .and_then(|e| e.code());
+        let asn = self
+            .asn
+            .as_ref()
+            .and_then(|r| r.lookup::<AsnEntry>(ip))
+            .and_then(|e| e.asn());
         let city_entry = self.city.as_ref().and_then(|r| r.lookup::<CityEntry>(ip));
         let (city, coordinates, city_country) = city_entry.map(|e| e.parts()).unwrap_or_default();
-        GeoInfo { country: country.or(city_country), asn, city, coordinates }
+        GeoInfo {
+            country: country.or(city_country),
+            asn,
+            city,
+            coordinates,
+        }
     }
 }
 
@@ -163,7 +185,8 @@ impl CountryEntry<'_> {
                 CountryField::Iso(i) => i.iso_code,
                 CountryField::Name(_) => None,
             })
-            .or(self.country_code).and_then(CountryCode::parse)
+            .or(self.country_code)
+            .and_then(CountryCode::parse)
     }
 }
 
@@ -178,7 +201,11 @@ enum AsnCode<'a> {
 struct AsnEntry<'a> {
     #[serde(borrow, alias = "autonomous_system_number", alias = "asn")]
     code: Option<AsnCode<'a>>,
-    #[serde(alias = "autonomous_system_organization", alias = "as_name", alias = "name")]
+    #[serde(
+        alias = "autonomous_system_organization",
+        alias = "as_name",
+        alias = "name"
+    )]
     name: Option<&'a str>,
 }
 
@@ -188,7 +215,10 @@ impl AsnEntry<'_> {
             AsnCode::Int(n) => *n,
             AsnCode::Str(s) => s.trim_start_matches("AS").parse().ok()?,
         };
-        Some(Asn { number, name: self.name.unwrap_or_default().to_owned() })
+        Some(Asn {
+            number,
+            name: self.name.unwrap_or_default().to_owned(),
+        })
     }
 }
 

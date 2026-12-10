@@ -30,7 +30,9 @@ pub struct FakeFlowSource {
 
 impl FakeFlowSource {
     pub fn new(batches: impl IntoIterator<Item = Vec<FlowEvent>>) -> Self {
-        Self { batches: batches.into_iter().map(SourcePoll::Events).collect() }
+        Self {
+            batches: batches.into_iter().map(SourcePoll::Events).collect(),
+        }
     }
 
     pub fn push(&mut self, batch: Vec<FlowEvent>) {
@@ -56,7 +58,9 @@ pub struct PacketClassifier {
 
 impl PacketClassifier {
     pub fn new(local_addresses: impl IntoIterator<Item = IpAddr>) -> Self {
-        Self { local: local_addresses.into_iter().collect() }
+        Self {
+            local: local_addresses.into_iter().collect(),
+        }
     }
 
     /// Packet → event. A packet from a local address is outgoing; to a local address,
@@ -65,8 +69,14 @@ impl PacketClassifier {
     pub fn event(&self, parsed: &ParsedPacket, at: Timestamp) -> FlowEvent {
         let n = &parsed.net_info;
         let t = &parsed.transport_info;
-        let src = Endpoint { ip: n.src_ip, port: t.src_port };
-        let dst = Endpoint { ip: n.dst_ip, port: t.dst_port };
+        let src = Endpoint {
+            ip: n.src_ip,
+            port: t.src_port,
+        };
+        let dst = Endpoint {
+            ip: n.dst_ip,
+            port: t.dst_port,
+        };
         let incoming = !self.local.contains(&n.src_ip) && self.local.contains(&n.dst_ip);
         let (direction, local, remote) = if incoming {
             (Direction::Incoming, dst, src)
@@ -75,7 +85,11 @@ impl PacketClassifier {
         };
         FlowEvent {
             at,
-            key: FlowKey { protocol: t.protocol, local, remote },
+            key: FlowKey {
+                protocol: t.protocol,
+                local,
+                remote,
+            },
             direction,
             bytes: parsed.bytes_count() as u64,
             packets: 1,
@@ -102,7 +116,12 @@ impl PcapFileSource {
     pub fn open(path: &std::path::Path, classifier: PacketClassifier) -> Result<Self, pcap::Error> {
         let cap = pcap::Capture::from_file(path)?;
         let link = LinkType::from_pcap(cap.get_datalink());
-        Ok(Self { cap, link, classifier, batch: 1024 })
+        Ok(Self {
+            cap,
+            link,
+            classifier,
+            batch: 1024,
+        })
     }
 }
 
@@ -120,7 +139,11 @@ impl FlowSource for PcapFileSource {
                 Err(e) => return SourcePoll::Failed(e.to_string()),
             }
         }
-        if events.is_empty() { SourcePoll::Finished } else { SourcePoll::Events(events) }
+        if events.is_empty() {
+            SourcePoll::Finished
+        } else {
+            SourcePoll::Events(events)
+        }
     }
 }
 
@@ -135,13 +158,26 @@ impl PcapLiveSource {
     /// Opens `device` (or the default device) with a short read timeout so `poll` returns often.
     pub fn open(device: Option<&str>) -> Result<Self, pcap::Error> {
         let dev = match device {
-            Some(name) => pcap::Device::list()?.into_iter().find(|d| d.name == name).ok_or(pcap::Error::PcapError(format!("no device {name}")))?,
-            None => pcap::Device::lookup()?.ok_or(pcap::Error::PcapError("no default device".into()))?,
+            Some(name) => pcap::Device::list()?
+                .into_iter()
+                .find(|d| d.name == name)
+                .ok_or(pcap::Error::PcapError(format!("no device {name}")))?,
+            None => {
+                pcap::Device::lookup()?.ok_or(pcap::Error::PcapError("no default device".into()))?
+            }
         };
         let local = dev.addresses.iter().map(|a| a.addr).collect::<Vec<_>>();
-        let cap = pcap::Capture::from_device(dev)?.immediate_mode(true).timeout(100).snaplen(256).open()?;
+        let cap = pcap::Capture::from_device(dev)?
+            .immediate_mode(true)
+            .timeout(100)
+            .snaplen(256)
+            .open()?;
         let link = LinkType::from_pcap(cap.get_datalink());
-        Ok(Self { cap, link, classifier: PacketClassifier::new(local) })
+        Ok(Self {
+            cap,
+            link,
+            classifier: PacketClassifier::new(local),
+        })
     }
 }
 
@@ -162,6 +198,10 @@ impl FlowSource for PcapLiveSource {
                 Err(e) => return SourcePoll::Failed(e.to_string()),
             }
         }
-        if events.is_empty() { SourcePoll::Idle } else { SourcePoll::Events(events) }
+        if events.is_empty() {
+            SourcePoll::Idle
+        } else {
+            SourcePoll::Events(events)
+        }
     }
 }

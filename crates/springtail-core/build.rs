@@ -32,7 +32,10 @@ fn main() {
     for line in data_lines(SERVICES) {
         let mut parts = line.split('\t');
         let name = parts.next().unwrap().trim().to_owned();
-        assert!(!name.is_empty() && name.is_ascii() && !name.contains(' '), "bad service name {name}");
+        assert!(
+            !name.is_empty() && name.is_ascii() && !name.contains(' '),
+            "bad service name {name}"
+        );
         let mut q = parts.next().unwrap().split('/');
         let port: u16 = q.next().unwrap().parse().unwrap();
         let proto = match q.next().unwrap() {
@@ -55,21 +58,39 @@ fn main() {
         let name = parts.next().unwrap().trim().to_owned();
         let cat = parts.next().unwrap().trim();
         let variant = match cat {
-            "web" => "Web", "email" => "Email", "chat" => "Chat", "media" => "Media",
-            "files" => "Files", "storage" => "Storage", "database" => "Database",
-            "remote" => "Remote", "management" => "Management", "discovery" => "Discovery",
-            "network" => "Network", "vpn" => "Vpn", "identity" => "Identity",
-            "printing" => "Printing", "gaming" => "Gaming", "industrial" => "Industrial",
-            "development" => "Development", "middleware" => "Middleware",
-            "security" => "Security", "licensing" => "Licensing", "other" => "Other",
+            "web" => "Web",
+            "email" => "Email",
+            "chat" => "Chat",
+            "media" => "Media",
+            "files" => "Files",
+            "storage" => "Storage",
+            "database" => "Database",
+            "remote" => "Remote",
+            "management" => "Management",
+            "discovery" => "Discovery",
+            "network" => "Network",
+            "vpn" => "Vpn",
+            "identity" => "Identity",
+            "printing" => "Printing",
+            "gaming" => "Gaming",
+            "industrial" => "Industrial",
+            "development" => "Development",
+            "middleware" => "Middleware",
+            "security" => "Security",
+            "licensing" => "Licensing",
+            "other" => "Other",
             c => panic!("bad category {c}"),
         };
-        assert!(names.remove(&name), "duplicate or unexpected service {name}");
+        assert!(
+            names.remove(&name),
+            "duplicate or unexpected service {name}"
+        );
         cats.entry(name, format!("ServiceCategory::{variant}"));
         n += 1;
     }
     assert!(names.is_empty(), "services without category: {names:?}");
     assert_eq!(n, 6466, "categories.txt entry count changed");
-    let mut f = BufWriter::new(File::create(Path::new(&out).join("service_categories.rs")).unwrap());
+    let mut f =
+        BufWriter::new(File::create(Path::new(&out).join("service_categories.rs")).unwrap());
     writeln!(f, "#[allow(clippy::unreadable_literal)]\nstatic SERVICE_CATEGORIES: phf::Map<&'static str, ServiceCategory> = {};", cats.build()).unwrap();
 }

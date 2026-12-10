@@ -25,7 +25,11 @@ fn content(line: &str) -> Option<&str> {
     if t.is_empty() || t.starts_with(['#', ';', '!']) {
         return None;
     }
-    let cut = t.find(" #").or_else(|| t.find(" ;")).or_else(|| t.find("\t#")).unwrap_or(t.len());
+    let cut = t
+        .find(" #")
+        .or_else(|| t.find(" ;"))
+        .or_else(|| t.find("\t#"))
+        .unwrap_or(t.len());
     let t = t[..cut].trim();
     (!t.is_empty()).then_some(t)
 }
@@ -52,7 +56,10 @@ impl IpBlocklist {
                     list.cidr_count += 1;
                 }
             } else {
-                report.invalid.push(InvalidLine { line: i + 1, text: raw.trim().to_owned() });
+                report.invalid.push(InvalidLine {
+                    line: i + 1,
+                    text: raw.trim().to_owned(),
+                });
             }
         }
         (list, report)
@@ -88,7 +95,14 @@ pub struct DomainBlocklist {
     exceptions: HashSet<String>,
 }
 
-const HOSTS_SKIP: [&str; 6] = ["localhost", "localhost.localdomain", "local", "broadcasthost", "ip6-localhost", "ip6-loopback"];
+const HOSTS_SKIP: [&str; 6] = [
+    "localhost",
+    "localhost.localdomain",
+    "local",
+    "broadcasthost",
+    "ip6-localhost",
+    "ip6-loopback",
+];
 
 /// Lowercases and checks an RFC 1123 host name with at least two labels.
 fn normalize_domain(s: &str) -> Option<String> {
@@ -101,7 +115,8 @@ fn normalize_domain(s: &str) -> Option<String> {
             && l.len() <= 63
             && !l.starts_with('-')
             && !l.ends_with('-')
-            && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            && l.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
     });
     ok.then_some(d)
 }
@@ -121,7 +136,10 @@ impl DomainBlocklist {
         for (i, raw) in text.lines().enumerate() {
             let Some(line) = content(raw) else { continue };
             if !list.parse_line(line) {
-                report.invalid.push(InvalidLine { line: i + 1, text: raw.trim().to_owned() });
+                report.invalid.push(InvalidLine {
+                    line: i + 1,
+                    text: raw.trim().to_owned(),
+                });
             }
         }
         (list, report)
@@ -129,10 +147,14 @@ impl DomainBlocklist {
 
     fn parse_line(&mut self, line: &str) -> bool {
         if let Some(rule) = line.strip_prefix("@@") {
-            return adguard_domain(rule).map(|d| self.exceptions.insert(d)).is_some();
+            return adguard_domain(rule)
+                .map(|d| self.exceptions.insert(d))
+                .is_some();
         }
         if line.starts_with("||") {
-            return adguard_domain(line).map(|d| self.suffix.insert(d)).is_some();
+            return adguard_domain(line)
+                .map(|d| self.suffix.insert(d))
+                .is_some();
         }
         let mut tokens = line.split_whitespace();
         let first = tokens.next().unwrap_or(line);
@@ -142,7 +164,10 @@ impl DomainBlocklist {
             if names.is_empty() {
                 return false;
             }
-            if names.iter().any(|n| HOSTS_SKIP.contains(&n.to_ascii_lowercase().as_str())) {
+            if names
+                .iter()
+                .any(|n| HOSTS_SKIP.contains(&n.to_ascii_lowercase().as_str()))
+            {
                 return true;
             }
             let parsed: Option<Vec<String>> = names.iter().map(|n| normalize_domain(n)).collect();
@@ -158,14 +183,20 @@ impl DomainBlocklist {
             return false;
         }
         if let Some(rest) = line.strip_prefix("*.") {
-            return normalize_domain(rest).map(|d| self.subdomains_only.insert(d)).is_some();
+            return normalize_domain(rest)
+                .map(|d| self.subdomains_only.insert(d))
+                .is_some();
         }
-        normalize_domain(line).map(|d| self.suffix.insert(d)).is_some()
+        normalize_domain(line)
+            .map(|d| self.suffix.insert(d))
+            .is_some()
     }
 
     /// True when `domain` is blocked and not excepted.
     pub fn blocks(&self, domain: &str) -> bool {
-        let Some(d) = normalize_domain(domain).or_else(|| (!domain.is_empty()).then(|| domain.to_ascii_lowercase())) else {
+        let Some(d) = normalize_domain(domain)
+            .or_else(|| (!domain.is_empty()).then(|| domain.to_ascii_lowercase()))
+        else {
             return false;
         };
         if suffixes(&d).any(|s| self.exceptions.contains(s)) {
@@ -174,7 +205,9 @@ impl DomainBlocklist {
         if self.exact.contains(&d) || suffixes(&d).any(|s| self.suffix.contains(s)) {
             return true;
         }
-        suffixes(&d).skip(1).any(|s| self.subdomains_only.contains(s))
+        suffixes(&d)
+            .skip(1)
+            .any(|s| self.subdomains_only.contains(s))
     }
 
     pub fn len(&self) -> usize {

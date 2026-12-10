@@ -1,0 +1,53 @@
+{
+  "bytes": 7862,
+  "packets": 23,
+  "pairs": [
+    {
+      "bytes": 392,
+      "packets": 4,
+      "pair": "ICMPv4 1.1.1.1 - 192.168.1.10 -"
+    },
+    {
+      "bytes": 392,
+      "packets": 4,
+      "pair": "ICMPv4 192.168.1.10 - 1.1.1.1 -"
+    },
+    {
+      "bytes": 374,
+      "packets": 1,
+      "pair": "TCP 192.168.1.10 22 203.0.113.7 61022"
+    },
+    {
+      "bytes": 118,
+      "packets": 1,
+      "pair": "TCP 203.0.113.7 61022 192.168.1.10 22"
+    },
+    {
+      "bytes": 4870,
+      "packets": 5,
+      "pair": "TCP 2a00:1450:4001:812::200e 443 fd00::10 53000"
+    },
+    {
+      "bytes": 1370,
+      "packets": 5,
+      "pair": "TCP fd00::10 53000 2a00:1450:4001:812::200e 443"
+    },
+    {
+      "bytes": 90,
+      "packets": 1,
+      "pair": "UDP 17.253.144.10 123 192.168.1.10 123"
+    },
+    {
+      "bytes": 90,
+      "packets": 1,
+      "pair": "UDP 192.168.1.10 123 17.253.144.10 123"
+    },
+    {
+      "bytes": 166,
+      "packets": 1,
+      "pair": "UDP 192.168.1.10 5353 224.0.0.251 5353"
+    }
+  ],
+  "skipped_unparsable": 1,
+  "source": "Sniffnet v1.6.0 accounting (parse_packets.rs) via sniffnet-packet-parser"
+}

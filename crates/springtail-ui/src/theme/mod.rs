@@ -8,9 +8,9 @@ mod color;
 mod palette;
 mod tokens;
 
-pub use appearance::{Appearance, FakeSystemAppearance, SystemAppearance};
 #[cfg(target_os = "macos")]
 pub use appearance::MacSystemAppearance;
+pub use appearance::{Appearance, FakeSystemAppearance, SystemAppearance};
 pub use color::Color;
 pub use palette::Palette;
 pub use tokens::{Radius, RowHeight, SYSTEM_FONT, Spacing, Typography};

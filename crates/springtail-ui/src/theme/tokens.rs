@@ -12,7 +12,13 @@ pub struct Spacing {
 
 impl Default for Spacing {
     fn default() -> Self {
-        Self { xs: 4., s: 8., m: 12., l: 16., xl: 20. }
+        Self {
+            xs: 4.,
+            s: 8.,
+            m: 12.,
+            l: 16.,
+            xl: 20.,
+        }
     }
 }
 
@@ -25,7 +31,11 @@ pub struct Radius {
 
 impl Default for Radius {
     fn default() -> Self {
-        Self { control: 6., panel: 10., popover: 12. }
+        Self {
+            control: 6.,
+            panel: 10.,
+            popover: 12.,
+        }
     }
 }
 
@@ -38,7 +48,11 @@ pub struct RowHeight {
 
 impl Default for RowHeight {
     fn default() -> Self {
-        Self { table: 24., table_large: 28., sidebar: 28. }
+        Self {
+            table: 24.,
+            table_large: 28.,
+            sidebar: 28.,
+        }
     }
 }
 
@@ -55,7 +69,14 @@ pub struct Typography {
 
 impl Default for Typography {
     fn default() -> Self {
-        Self { body: 13., callout: 12., caption: 11., headline: 13., title: 15., large_title: 26. }
+        Self {
+            body: 13.,
+            callout: 12.,
+            caption: 11.,
+            headline: 13.,
+            title: 15.,
+            large_title: 26.,
+        }
     }
 }
 

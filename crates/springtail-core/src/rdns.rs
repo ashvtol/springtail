@@ -16,7 +16,9 @@ pub struct SystemResolver;
 
 impl DnsResolver for SystemResolver {
     fn reverse(&self, ip: IpAddr) -> Option<String> {
-        dns_lookup::lookup_addr(&ip).ok().filter(|name| name.parse::<IpAddr>().is_err())
+        dns_lookup::lookup_addr(&ip)
+            .ok()
+            .filter(|name| name.parse::<IpAddr>().is_err())
     }
 }
 
@@ -34,23 +36,29 @@ impl ReverseDns {
         let req_rx = Arc::new(Mutex::new(req_rx));
         for i in 0..workers.max(1) {
             let (rx, tx, resolver) = (req_rx.clone(), ans_tx.clone(), resolver.clone());
-            let spawned = std::thread::Builder::new().name(format!("springtail-rdns-{i}")).spawn(move || {
-                loop {
-                    let next = match rx.lock() {
-                        Ok(guard) => guard.recv(),
-                        Err(_) => return,
-                    };
-                    let Ok(ip) = next else { return };
-                    if tx.send((ip, resolver.reverse(ip))).is_err() {
-                        return;
+            let spawned = std::thread::Builder::new()
+                .name(format!("springtail-rdns-{i}"))
+                .spawn(move || {
+                    loop {
+                        let next = match rx.lock() {
+                            Ok(guard) => guard.recv(),
+                            Err(_) => return,
+                        };
+                        let Ok(ip) = next else { return };
+                        if tx.send((ip, resolver.reverse(ip))).is_err() {
+                            return;
+                        }
                     }
-                }
-            });
+                });
             if let Err(e) = spawned {
                 log::error!("could not start reverse DNS worker: {e}");
             }
         }
-        Self { requests: req_tx, answers: ans_rx, asked: HashSet::new() }
+        Self {
+            requests: req_tx,
+            answers: ans_rx,
+            asked: HashSet::new(),
+        }
     }
 
     /// Queues a lookup once per address. Never blocks.

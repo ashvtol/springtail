@@ -4,7 +4,9 @@ use springtail_core::accounting::Accounting;
 use springtail_core::clock::{Clock, FakeClock};
 use springtail_core::engine::{Engine, Step};
 use springtail_core::geo::{CountryCode, GeoInfo, GeoLookup, NoGeo};
-use springtail_core::model::{AppIdentity, Direction, Endpoint, FlowEvent, FlowKey, Timestamp, Traffic};
+use springtail_core::model::{
+    AppIdentity, Direction, Endpoint, FlowEvent, FlowKey, Timestamp, Traffic,
+};
 use springtail_core::rdns::{DnsResolver, ReverseDns};
 use springtail_core::service::Service;
 use springtail_core::source::{FakeFlowSource, FlowSource, SourcePoll};
@@ -29,13 +31,26 @@ fn app(name: &str) -> AppIdentity {
 fn key(remote: &str, rport: u16) -> FlowKey {
     FlowKey {
         protocol: Protocol::Tcp,
-        local: Endpoint { ip: ip("192.168.1.10"), port: Some(50000 + rport % 1000) },
-        remote: Endpoint { ip: ip(remote), port: Some(rport) },
+        local: Endpoint {
+            ip: ip("192.168.1.10"),
+            port: Some(50000 + rport % 1000),
+        },
+        remote: Endpoint {
+            ip: ip(remote),
+            port: Some(rport),
+        },
     }
 }
 
 fn ev(at: u64, k: FlowKey, dir: Direction, bytes: u64, app_name: Option<&str>) -> FlowEvent {
-    FlowEvent { at: Timestamp(at), key: k, direction: dir, bytes, packets: 1, app: app_name.map(app) }
+    FlowEvent {
+        at: Timestamp(at),
+        key: k,
+        direction: dir,
+        bytes,
+        packets: 1,
+        app: app_name.map(app),
+    }
 }
 
 /// Geo stub: 8.8.x → US, 1.1.x → AU, anything else unknown.
@@ -43,13 +58,27 @@ struct StubGeo;
 impl GeoLookup for StubGeo {
     fn lookup(&self, ip: IpAddr) -> GeoInfo {
         let s = ip.to_string();
-        let country = if s.starts_with("8.8.") { CountryCode::parse("US") } else if s.starts_with("1.1.") { CountryCode::parse("AU") } else { None };
-        GeoInfo { country, ..GeoInfo::default() }
+        let country = if s.starts_with("8.8.") {
+            CountryCode::parse("US")
+        } else if s.starts_with("1.1.") {
+            CountryCode::parse("AU")
+        } else {
+            None
+        };
+        GeoInfo {
+            country,
+            ..GeoInfo::default()
+        }
     }
 }
 
 fn t(bin: u64, bout: u64, pin: u64, pout: u64) -> Traffic {
-    Traffic { bytes_in: bin, bytes_out: bout, packets_in: pin, packets_out: pout }
+    Traffic {
+        bytes_in: bin,
+        bytes_out: bout,
+        packets_in: pin,
+        packets_out: pout,
+    }
 }
 
 /// R-CORE-02: a fake source replays scripted batches, then finishes.
@@ -65,10 +94,34 @@ fn r_core_02_fake_flow_source_replays_batches() {
 
 fn scripted() -> Vec<FlowEvent> {
     vec![
-        ev(1, key("8.8.8.8", 443), Direction::Outgoing, 100, Some("Safari")),
-        ev(2, key("8.8.8.8", 443), Direction::Incoming, 1000, Some("Safari")),
-        ev(3, key("8.8.4.4", 53), Direction::Outgoing, 60, Some("Safari")),
-        ev(4, key("1.1.1.1", 443), Direction::Outgoing, 200, Some("Mail")),
+        ev(
+            1,
+            key("8.8.8.8", 443),
+            Direction::Outgoing,
+            100,
+            Some("Safari"),
+        ),
+        ev(
+            2,
+            key("8.8.8.8", 443),
+            Direction::Incoming,
+            1000,
+            Some("Safari"),
+        ),
+        ev(
+            3,
+            key("8.8.4.4", 53),
+            Direction::Outgoing,
+            60,
+            Some("Safari"),
+        ),
+        ev(
+            4,
+            key("1.1.1.1", 443),
+            Direction::Outgoing,
+            200,
+            Some("Mail"),
+        ),
         ev(5, key("1.1.1.1", 443), Direction::Incoming, 2000, None),
         ev(6, key("10.0.0.5", 22), Direction::Incoming, 50, None),
     ]
@@ -106,7 +159,9 @@ fn r_core_03_accounting_totals(#[case] what: &str, #[case] want: Traffic) {
         w if w.starts_with("app ") => acc.app_traffic(Some(&app(&w[4..]).key())),
         "service https" => acc.service_traffic(Service::Name("https")),
         "service domain" => acc.service_traffic(Service::Name("domain")),
-        w if w.starts_with("country ") => acc.country_traffic(CountryCode::parse(&w[8..]).expect("cc")),
+        w if w.starts_with("country ") => {
+            acc.country_traffic(CountryCode::parse(&w[8..]).expect("cc"))
+        }
         _ => unreachable!(),
     };
     assert_eq!(got, Some(want), "{what}");
@@ -140,16 +195,30 @@ impl DnsResolver for InstantResolver {
 #[test]
 fn r_core_05_rdns_does_not_block() {
     let (_never_tx, never_rx) = mpsc::channel();
-    let rdns = ReverseDns::new(Arc::new(HangingResolver(std::sync::Mutex::new(never_rx))), 1);
+    let rdns = ReverseDns::new(
+        Arc::new(HangingResolver(std::sync::Mutex::new(never_rx))),
+        1,
+    );
     let (tx, rx) = mpsc::channel();
     let clock = FakeClock::at(0);
     let src = FakeFlowSource::new([scripted()]);
-    let mut engine = Engine::new(Box::new(src), Arc::new(StubGeo), Arc::new(clock.clone()), tx).with_reverse_dns(rdns);
+    let mut engine = Engine::new(
+        Box::new(src),
+        Arc::new(StubGeo),
+        Arc::new(clock.clone()),
+        tx,
+    )
+    .with_reverse_dns(rdns);
     let started = Instant::now();
     clock.advance(1000);
     assert_eq!(engine.step(), Step::Continue);
-    assert!(started.elapsed() < Duration::from_millis(500), "step waited on DNS");
-    let snap = rx.try_recv().expect("snapshot published while DNS is pending");
+    assert!(
+        started.elapsed() < Duration::from_millis(500),
+        "step waited on DNS"
+    );
+    let snap = rx
+        .try_recv()
+        .expect("snapshot published while DNS is pending");
     assert_eq!(snap.totals.bytes(), 3410);
     assert!(snap.hosts.iter().all(|h| h.name.is_none()));
 }
@@ -164,13 +233,17 @@ fn r_core_05_rdns_answer_attached_to_host() {
     for _ in 0..50 {
         src.push_idle();
     }
-    let mut engine = Engine::new(Box::new(src), Arc::new(NoGeo), Arc::new(clock.clone()), tx).with_reverse_dns(rdns);
+    let mut engine = Engine::new(Box::new(src), Arc::new(NoGeo), Arc::new(clock.clone()), tx)
+        .with_reverse_dns(rdns);
     let deadline = Instant::now() + Duration::from_secs(5);
     while engine.accounting().host_name(&ip("8.8.8.8")).is_none() && Instant::now() < deadline {
         engine.step();
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert_eq!(engine.accounting().host_name(&ip("8.8.8.8")), Some("dns.google"));
+    assert_eq!(
+        engine.accounting().host_name(&ip("8.8.8.8")),
+        Some("dns.google")
+    );
     drop(rx);
 }
 
@@ -193,7 +266,10 @@ fn r_core_08_snapshot_interval() {
     clock.advance(600);
     engine.step();
     let first = rx.try_recv().expect("snapshot at 1 s");
-    assert_eq!((first.seq, first.taken_at, first.delta_ms), (1, Timestamp(11_000), 1000));
+    assert_eq!(
+        (first.seq, first.taken_at, first.delta_ms),
+        (1, Timestamp(11_000), 1000)
+    );
     assert_eq!(first.totals.bytes(), 3410);
     assert!(rx.try_recv().is_err(), "exactly one snapshot per interval");
 
@@ -201,7 +277,11 @@ fn r_core_08_snapshot_interval() {
     engine.step();
     let second = rx.try_recv().expect("snapshot at 2 s");
     assert_eq!(second.seq, 2);
-    assert_eq!(second.delta, Traffic::default(), "nothing new in the second interval");
+    assert_eq!(
+        second.delta,
+        Traffic::default(),
+        "nothing new in the second interval"
+    );
 
     assert_eq!(engine.step(), Step::Finished);
     assert!(rx.try_recv().expect("final snapshot").finished);

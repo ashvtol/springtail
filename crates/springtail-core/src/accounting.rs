@@ -44,7 +44,11 @@ impl Accounting {
 
         let conn = self.connections.entry(ev.key).or_insert_with(|| Conn {
             app: None,
-            service: Service::for_connection(ev.key.protocol, ev.key.local.port, ev.key.remote.port),
+            service: Service::for_connection(
+                ev.key.protocol,
+                ev.key.local.port,
+                ev.key.remote.port,
+            ),
             traffic: Traffic::default(),
             first_seen: ev.at,
             last_seen: ev.at,
@@ -62,17 +66,31 @@ impl Accounting {
         let mut new_host = None;
         let host = self.hosts.entry(remote).or_insert_with(|| {
             new_host = Some(remote);
-            Host { geo: geo.lookup(remote), first_seen: ev.at, last_seen: ev.at, ..Host::default() }
+            Host {
+                geo: geo.lookup(remote),
+                first_seen: ev.at,
+                last_seen: ev.at,
+                ..Host::default()
+            }
         });
         host.traffic.add(dir, bytes, packets);
         host.last_seen = host.last_seen.max(ev.at);
         let country = host.geo.country;
 
-        let app_entry = self.apps.entry(app.as_ref().map(AppIdentity::key)).or_insert_with(|| (app.clone(), Traffic::default()));
+        let app_entry = self
+            .apps
+            .entry(app.as_ref().map(AppIdentity::key))
+            .or_insert_with(|| (app.clone(), Traffic::default()));
         app_entry.1.add(dir, bytes, packets);
-        self.services.entry(service).or_default().add(dir, bytes, packets);
+        self.services
+            .entry(service)
+            .or_default()
+            .add(dir, bytes, packets);
         if let Some(c) = country {
-            self.countries.entry(c).or_default().add(dir, bytes, packets);
+            self.countries
+                .entry(c)
+                .or_default()
+                .add(dir, bytes, packets);
         }
         new_host
     }
@@ -130,7 +148,7 @@ impl Accounting {
                 }
             })
             .collect();
-        v.sort_by(|a, b| a.key.cmp(&b.key));
+        v.sort_by_key(|c| c.key);
         v
     }
 
@@ -147,25 +165,47 @@ impl Accounting {
                 last_seen: h.last_seen,
             })
             .collect();
-        v.sort_by(|a, b| a.ip.cmp(&b.ip));
+        v.sort_by_key(|h| h.ip);
         v
     }
 
     pub fn apps(&self) -> Vec<AppTotals> {
-        let mut v: Vec<AppTotals> = self.apps.values().map(|(app, t)| AppTotals { app: app.clone(), traffic: *t }).collect();
+        let mut v: Vec<AppTotals> = self
+            .apps
+            .values()
+            .map(|(app, t)| AppTotals {
+                app: app.clone(),
+                traffic: *t,
+            })
+            .collect();
         v.sort_by(|a, b| a.app.cmp(&b.app));
         v
     }
 
     pub fn services(&self) -> Vec<ServiceTotals> {
-        let mut v: Vec<ServiceTotals> = self.services.iter().map(|(s, t)| ServiceTotals { service: *s, category: s.category(), traffic: *t }).collect();
-        v.sort_by(|a, b| a.service.cmp(&b.service));
+        let mut v: Vec<ServiceTotals> = self
+            .services
+            .iter()
+            .map(|(s, t)| ServiceTotals {
+                service: *s,
+                category: s.category(),
+                traffic: *t,
+            })
+            .collect();
+        v.sort_by_key(|s| s.service);
         v
     }
 
     pub fn countries(&self) -> Vec<CountryTotals> {
-        let mut v: Vec<CountryTotals> = self.countries.iter().map(|(c, t)| CountryTotals { country: *c, traffic: *t }).collect();
-        v.sort_by(|a, b| a.country.cmp(&b.country));
+        let mut v: Vec<CountryTotals> = self
+            .countries
+            .iter()
+            .map(|(c, t)| CountryTotals {
+                country: *c,
+                traffic: *t,
+            })
+            .collect();
+        v.sort_by_key(|c| c.country);
         v
     }
 }

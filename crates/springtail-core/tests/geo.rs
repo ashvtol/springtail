@@ -2,7 +2,10 @@ use springtail_core::geo::{CountryCode, GeoLookup, MmdbGeo, NoGeo};
 use std::net::IpAddr;
 
 fn mmdb(name: &str) -> String {
-    format!("{}/../../tests/fixtures/mmdb/{name}", env!("CARGO_MANIFEST_DIR"))
+    format!(
+        "{}/../../tests/fixtures/mmdb/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    )
 }
 
 fn ip(s: &str) -> IpAddr {
@@ -42,13 +45,18 @@ fn r_core_04_geo_ipinfo_lite_and_asn() {
         .expect("asn");
     assert_eq!(geo.lookup(ip("1.0.65.1")).country, CountryCode::parse("JP"));
     let asn = geo.lookup(ip("185.72.2.28")).asn.expect("asn");
-    assert_eq!((asn.number, asn.name.as_str()), (202583, "AVATEL TELECOM, SA"));
+    assert_eq!(
+        (asn.number, asn.name.as_str()),
+        (202583, "AVATEL TELECOM, SA")
+    );
 }
 
 /// R-CORE-04: city and lat/long when a city database is present.
 #[test]
 fn r_core_04_geo_city_and_coordinates() {
-    let geo = MmdbGeo::default().with_city_db(&mmdb("ipinfo_location_sample.mmdb")).expect("location");
+    let geo = MmdbGeo::default()
+        .with_city_db(&mmdb("ipinfo_location_sample.mmdb"))
+        .expect("location");
     let g = geo.lookup(ip("1.0.32.1"));
     assert_eq!(g.city.as_deref(), Some("Shenzhen"));
     let (lat, lon) = g.coordinates.expect("coordinates");
@@ -60,5 +68,9 @@ fn r_core_04_geo_city_and_coordinates() {
 
 #[test]
 fn r_core_04_geo_missing_file_is_an_error() {
-    assert!(MmdbGeo::default().with_city_db("/nonexistent.mmdb").is_err());
+    assert!(
+        MmdbGeo::default()
+            .with_city_db("/nonexistent.mmdb")
+            .is_err()
+    );
 }

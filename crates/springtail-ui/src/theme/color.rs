@@ -35,7 +35,11 @@ impl Color {
     /// WCAG 2.x relative luminance of the opaque colour.
     pub fn luminance(self) -> f32 {
         fn lin(c: f32) -> f32 {
-            if c <= 0.039_28 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+            if c <= 0.039_28 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
         }
         0.2126 * lin(self.r) + 0.7152 * lin(self.g) + 0.0722 * lin(self.b)
     }
@@ -50,6 +54,12 @@ impl Color {
 
 impl From<Color> for gpui::Hsla {
     fn from(c: Color) -> Self {
-        gpui::Rgba { r: c.r, g: c.g, b: c.b, a: c.a }.into()
+        gpui::Rgba {
+            r: c.r,
+            g: c.g,
+            b: c.b,
+            a: c.a,
+        }
+        .into()
     }
 }

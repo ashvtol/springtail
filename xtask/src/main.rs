@@ -19,8 +19,17 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
+        Some("gen-pcap") => {
+            match xtask::pcap_fixtures::generate(&workspace_root().join("tests/fixtures/pcap")) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("gen-pcap failed: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         _ => {
-            eprintln!("usage: cargo xtask req-coverage");
+            eprintln!("usage: cargo xtask <req-coverage|gen-pcap>");
             ExitCode::FAILURE
         }
     }

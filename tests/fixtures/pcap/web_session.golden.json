@@ -1,0 +1,28 @@
+{
+  "bytes": 17253,
+  "packets": 30,
+  "pairs": [
+    {
+      "bytes": 1327,
+      "packets": 15,
+      "pair": "TCP 192.168.1.10 52000 93.184.216.34 443"
+    },
+    {
+      "bytes": 15762,
+      "packets": 13,
+      "pair": "TCP 93.184.216.34 443 192.168.1.10 52000"
+    },
+    {
+      "bytes": 74,
+      "packets": 1,
+      "pair": "UDP 192.168.1.10 53001 8.8.8.8 53"
+    },
+    {
+      "bytes": 90,
+      "packets": 1,
+      "pair": "UDP 8.8.8.8 53 192.168.1.10 53001"
+    }
+  ],
+  "skipped_unparsable": 0,
+  "source": "Sniffnet v1.6.0 accounting (parse_packets.rs) via sniffnet-packet-parser"
+}

@@ -7,9 +7,11 @@ publish = false
 
 [dependencies]
 regex = "1"
-
-[dev-dependencies]
+etherparse = "0.21"
+pcap = "2"
 serde_json.workspace = true
+sniffnet-packet-parser = { path = "../vendor/sniffnet/lib/sniffnet-packet-parser" }
+
 
 [lints]
 workspace = true

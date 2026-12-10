@@ -2,7 +2,6 @@
 
 use std::hash::Hash;
 
-
 /// Key of the services map: port + transport protocol.
 #[derive(Hash, Eq, PartialEq)]
 pub struct ServiceQuery(pub u16, pub sniffnet_packet_parser::Protocol);

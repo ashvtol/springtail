@@ -8,8 +8,14 @@ fn light() -> Appearance {
 #[test]
 fn r_ui_02_palette_follows_system() {
     let pink = Color::rgb(0xF74F9E);
-    let l = Theme::from_appearance(Appearance { accent: pink, ..light() });
-    let d = Theme::from_appearance(Appearance { accent: pink, ..Appearance::dark() });
+    let l = Theme::from_appearance(Appearance {
+        accent: pink,
+        ..light()
+    });
+    let d = Theme::from_appearance(Appearance {
+        accent: pink,
+        ..Appearance::dark()
+    });
     assert_eq!(l.palette.accent, pink);
     assert_eq!(d.palette.selected_content_background, pink);
     assert!(l.palette.content_background.luminance() > 0.9);
@@ -22,14 +28,20 @@ fn r_ui_02_palette_follows_system() {
 #[test]
 fn r_ui_04_reduce_transparency_solid() {
     assert!(Theme::from_appearance(light()).translucent_materials);
-    let t = Theme::from_appearance(Appearance { reduce_transparency: true, ..light() });
+    let t = Theme::from_appearance(Appearance {
+        reduce_transparency: true,
+        ..light()
+    });
     assert!(!t.translucent_materials);
 }
 
 #[test]
 fn r_ui_04_reduce_motion_disables_animation() {
     assert!(Theme::from_appearance(light()).animations_enabled);
-    let t = Theme::from_appearance(Appearance { reduce_motion: true, ..light() });
+    let t = Theme::from_appearance(Appearance {
+        reduce_motion: true,
+        ..light()
+    });
     assert!(!t.animations_enabled);
 }
 
@@ -40,15 +52,29 @@ fn r_ui_16_palette_contrast_aa() {
     let variants = [
         light(),
         Appearance::dark(),
-        Appearance { increase_contrast: true, ..light() },
-        Appearance { increase_contrast: true, ..Appearance::dark() },
+        Appearance {
+            increase_contrast: true,
+            ..light()
+        },
+        Appearance {
+            increase_contrast: true,
+            ..Appearance::dark()
+        },
     ];
     for a in variants {
         let p = Palette::for_appearance(&a);
         for (bg_name, bg) in p.text_backgrounds() {
-            for (fg_name, fg, min) in [("label", p.label, 4.5), ("secondary_label", p.secondary_label, 4.5)] {
+            for (fg_name, fg, min) in [
+                ("label", p.label, 4.5),
+                ("secondary_label", p.secondary_label, 4.5),
+            ] {
                 let ratio = Color::contrast(fg, bg);
-                assert!(ratio >= min, "{fg_name} on {bg_name} (dark={}, hc={}) is {ratio:.2}:1", a.dark, a.increase_contrast);
+                assert!(
+                    ratio >= min,
+                    "{fg_name} on {bg_name} (dark={}, hc={}) is {ratio:.2}:1",
+                    a.dark,
+                    a.increase_contrast
+                );
             }
         }
         // Non-text UI (WCAG 1.4.11): selection highlight and default accent against content.
@@ -70,15 +96,31 @@ fn r_ui_01_typography_matches_hig() {
 fn r_ui_01_views_use_typography_tokens() {
     let views = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/views");
     let mut offenders = Vec::new();
-    let Ok(entries) = std::fs::read_dir(&views) else { return };
+    let Ok(entries) = std::fs::read_dir(&views) else {
+        return;
+    };
     for e in entries.flatten() {
         let text = std::fs::read_to_string(e.path()).unwrap_or_default();
         for (i, line) in text.lines().enumerate() {
-            let banned = ["rgb(0x", "rgba(0x", "hsla(", ".text_xs()", ".text_sm()", ".text_lg()", ".text_xl()", "gpui::red()", "gpui::blue()"];
+            let banned = [
+                "rgb(0x",
+                "rgba(0x",
+                "hsla(",
+                ".text_xs()",
+                ".text_sm()",
+                ".text_lg()",
+                ".text_xl()",
+                "gpui::red()",
+                "gpui::blue()",
+            ];
             if banned.iter().any(|b| line.contains(b)) {
                 offenders.push(format!("{}:{}: {}", e.path().display(), i + 1, line.trim()));
             }
         }
     }
-    assert!(offenders.is_empty(), "views must use theme tokens:\n{}", offenders.join("\n"));
+    assert!(
+        offenders.is_empty(),
+        "views must use theme tokens:\n{}",
+        offenders.join("\n")
+    );
 }
