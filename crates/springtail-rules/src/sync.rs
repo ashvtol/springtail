@@ -214,6 +214,7 @@ pub fn due_jobs(lib: &Library, now: Timestamp) -> Vec<Job> {
     let mut jobs = Vec::new();
     for g in lib.groups() {
         if let GroupSource::Subscription(d) = &g.source
+            && !d.url.is_empty()
             && d.due(now)
         {
             jobs.push(Job {

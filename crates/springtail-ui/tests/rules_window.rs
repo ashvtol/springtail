@@ -249,3 +249,159 @@ fn r_grp_01_add_rename_delete_group(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("cmd-z");
     assert_eq!(name(cx).as_deref(), Some("Games"));
 }
+
+mod sync_window {
+    use super::*;
+    use springtail_rules::library::{GroupSource, Refresh};
+    use springtail_rules::sync::{Fetched, Fetcher, Validators};
+    use std::sync::{Arc, Mutex};
+
+    /// R-BLK-01 / R-BLK-02 / R-BLK-03: the Blocklists view lists the catalogue; a
+    /// checkbox switches a list on, and its refresh period can be chosen.
+    #[gpui::test]
+    fn r_blk_02_blocklists_view(cx: &mut TestAppContext) {
+        let (_view, cx) = open(cx, None);
+        click(cx, "rules-scope-blocklists");
+        assert!(cx.debug_bounds("blocklists-view").is_some());
+        assert!(
+            cx.debug_bounds("rules-table").is_none(),
+            "replaces the rules table"
+        );
+        click(cx, "blocklist-blp-ads-enabled");
+        let on = cx.update(|_, cx| {
+            RulesModel::get(cx)
+                .read(cx)
+                .blocklist_rows()
+                .into_iter()
+                .find(|r| r.key == "blp-ads")
+                .map(|r| (r.enabled, r.refresh))
+        });
+        assert_eq!(on, Some((true, Some(Refresh::Daily))));
+        click(cx, "blocklist-blp-ads-refresh-hourly");
+        let refresh = cx.update(|_, cx| RulesModel::get(cx).read(cx).blocklist_rows()[0].refresh);
+        assert_eq!(refresh, Some(Refresh::Hourly));
+    }
+
+    /// R-BLK-04: a custom list by URL from the field at the bottom; a bad address says why.
+    #[gpui::test]
+    fn r_blk_04_add_url_in_window(cx: &mut TestAppContext) {
+        let (view, cx) = open(cx, None);
+        click(cx, "rules-scope-blocklists");
+        enter(&view, cx, "blocklist-url", "lists.example");
+        assert!(cx.debug_bounds("blocklist-url-error").is_some());
+        enter(&view, cx, "blocklist-url", "https://lists.example/x.txt");
+        assert!(cx.debug_bounds("blocklist-url-error").is_none());
+        assert!(cx.debug_bounds("blocklist-custom-1-enabled").is_some());
+        click(cx, "blocklist-custom-1-remove");
+        assert!(cx.debug_bounds("blocklist-custom-1-enabled").is_none());
+    }
+
+    /// R-GRP-02: subscribing from the sidebar, then choosing how often it refreshes.
+    #[gpui::test]
+    fn r_grp_02_subscribe_in_window(cx: &mut TestAppContext) {
+        let (view, cx) = open(cx, None);
+        click(cx, "rules-add-subscription");
+        enter(
+            &view,
+            cx,
+            "subscribe-url",
+            "https://example.com/ads.lsrules",
+        );
+        assert!(cx.debug_bounds("subscription-panel").is_some());
+        click(cx, "subscription-refresh-weekly");
+        let refresh = cx.update(|_, cx| {
+            let vm = RulesModel::get(cx).read(cx);
+            let g = vm
+                .library()
+                .groups()
+                .iter()
+                .find(|g| !g.is_local())
+                .map(|g| g.id);
+            g.and_then(|g| vm.subscription_status(g)).map(|s| s.refresh)
+        });
+        assert_eq!(refresh, Some(Refresh::Weekly));
+    }
+
+    struct Fake(Mutex<usize>);
+    impl Fetcher for Fake {
+        fn fetch(&self, _url: &str, _v: &Validators) -> Result<Fetched, String> {
+            *self.0.lock().expect("lock") += 1;
+            Ok(Fetched::Body {
+                text:
+                    r#"{"rules":[{"action":"deny","process":"any","remote-hosts":["a.example"]}]}"#
+                        .into(),
+                etag: None,
+                last_modified: None,
+            })
+        }
+    }
+
+    /// R-GRP-02: the refresher downloads what's due in the background and records it.
+    #[gpui::test]
+    fn r_grp_02_refresher_applies_downloads(cx: &mut TestAppContext) {
+        let (_view, cx) = open(cx, None);
+        let dir = tempfile::tempdir().expect("dir");
+        let fake = Arc::new(Fake(Mutex::new(0)));
+        let copies = springtail_rules::sync::DirCopies(dir.path().to_owned());
+        cx.update(|_, cx| {
+            springtail_ui::rules::refresh::install(fake.clone(), copies, false, cx);
+            RulesModel::get(cx).update(cx, |vm, _| {
+                vm.subscribe("https://example.com/a.lsrules").expect("ok");
+            });
+            springtail_ui::rules::refresh::run_due(cx);
+        });
+        cx.run_until_parked();
+        let rules = cx.update(|_, cx| {
+            let vm = RulesModel::get(cx).read(cx);
+            vm.library()
+                .groups()
+                .iter()
+                .find(|g| matches!(g.source, GroupSource::Subscription(_)))
+                .map(|g| g.rules.len())
+        });
+        assert_eq!(rules, Some(1));
+        assert_eq!(*fake.0.lock().expect("lock"), 1);
+        cx.update(|_, cx| springtail_ui::rules::refresh::run_due(cx));
+        cx.run_until_parked();
+        assert_eq!(*fake.0.lock().expect("lock"), 1, "nothing due now");
+    }
+
+    /// R-GRP-02: a refresh asked for while one is running isn't started twice, and isn't
+    /// lost: it runs when the first finishes.
+    #[gpui::test]
+    fn r_grp_02_refresher_runs_one_at_a_time(cx: &mut TestAppContext) {
+        let (_view, cx) = open(cx, None);
+        let dir = tempfile::tempdir().expect("dir");
+        let fake = Arc::new(Fake(Mutex::new(0)));
+        let copies = springtail_rules::sync::DirCopies(dir.path().to_owned());
+        cx.update(|_, cx| {
+            springtail_ui::rules::refresh::install(fake.clone(), copies, false, cx);
+            let model = RulesModel::get(cx);
+            model
+                .update(cx, |vm, _| {
+                    vm.subscribe("https://example.com/a.lsrules").map(|_| ())
+                })
+                .expect("ok");
+            springtail_ui::rules::refresh::run_due(cx);
+            // Still running: this one waits for the first run to finish.
+            model
+                .update(cx, |vm, _| {
+                    vm.subscribe("https://example.com/b.lsrules").map(|_| ())
+                })
+                .expect("ok");
+            springtail_ui::rules::refresh::run_due(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(*fake.0.lock().expect("lock"), 2, "a once, then b once");
+        let filled = cx.update(|_, cx| {
+            RulesModel::get(cx)
+                .read(cx)
+                .library()
+                .groups()
+                .iter()
+                .filter(|g| !g.is_local() && !g.rules.is_empty())
+                .count()
+        });
+        assert_eq!(filled, 2);
+    }
+}

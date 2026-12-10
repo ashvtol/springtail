@@ -36,6 +36,15 @@ fn main() {
         } else {
             let file = springtail_ui::rules::default_library_file();
             springtail_ui::rules::install(file.load(), Some(file), cx);
+            // R-GRP-02 / R-BLK-03: keep subscriptions and blocklists current.
+            springtail_ui::rules::refresh::install(
+                std::sync::Arc::new(springtail_ui::net::HttpFetcher::default()),
+                springtail_rules::sync::DirCopies(
+                    springtail_ui::capture::support_dir().join("blocklists"),
+                ),
+                true,
+                cx,
+            );
         }
 
         let feed = match args
@@ -182,7 +191,7 @@ fn dev_screenshot(
     .detach();
 }
 
-/// Dev hook: `SPRINGTAIL_SCREENSHOT_RULES=<n>[,filter=<deny|disabled|redundant|recent>]`
+/// Dev hook: `SPRINGTAIL_SCREENSHOT_RULES=<n>[,filter=<deny|disabled|redundant|recent>][,scope=<blocklists|group id>]`
 /// opens the Rules window, selects the n-th rule (none if `-`), renders it and quits.
 #[cfg(feature = "dev-screenshot")]
 fn dev_rules_screenshot(how: String, path: String, cx: &mut App) {
@@ -191,7 +200,13 @@ fn dev_rules_screenshot(how: String, path: String, cx: &mut App) {
     let window = springtail_ui::rules::show_rules(cx);
     let mut parts = how.split(',');
     let pick: Option<usize> = parts.next().and_then(|n| n.parse().ok());
-    let filter = parts
+    let rest: Vec<&str> = parts.collect();
+    let scope = rest
+        .iter()
+        .find_map(|p| p.strip_prefix("scope="))
+        .map(str::to_owned);
+    let filter = rest
+        .iter()
         .find_map(|p| p.strip_prefix("filter="))
         .and_then(|f| match f {
             "deny" => Some(QuickFilter::Deny),
@@ -208,6 +223,19 @@ fn dev_rules_screenshot(how: String, path: String, cx: &mut App) {
         cx.update(|cx| {
             let model = springtail_ui::rules::RulesModel::get(cx);
             model.update(cx, |vm, cx| {
+                use springtail_ui::rules::view_model::Scope;
+                match scope.as_deref() {
+                    Some("blocklists") => {
+                        vm.set_catalogue_enabled("blp-ads", true);
+                        vm.set_scope(Scope::Blocklists);
+                    }
+                    Some(g) => {
+                        if let Ok(n) = g.parse() {
+                            vm.set_scope(Scope::Group(springtail_rules::library::GroupId(n)));
+                        }
+                    }
+                    None => {}
+                }
                 vm.set_filter(filter);
                 let id = pick.and_then(|n| vm.rows().get(n).map(|r| r.id));
                 vm.select(id);

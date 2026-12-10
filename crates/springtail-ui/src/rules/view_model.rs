@@ -3,11 +3,13 @@
 
 use springtail_rules::analysis::redundant;
 use springtail_rules::library::{
-    GroupId, Library, LibraryError, LibraryFile, ProfileId, RemovedGroup,
+    BlocklistId, BlocklistSource, GroupId, GroupSource, Library, LibraryError, LibraryFile,
+    ProfileId, Refresh, RemovedGroup,
 };
 use springtail_rules::model::{
     Action, Direction, Mode, Ports, Process, Protocol, Remote, Rule, RuleId, Timestamp,
 };
+use springtail_rules::sync::{self, Job, JobResult, Target};
 use std::collections::HashSet;
 
 /// "Recently changed" means within this long.
@@ -19,6 +21,8 @@ pub enum Scope {
     #[default]
     All,
     Group(GroupId),
+    /// The blocklists view instead of the rules table.
+    Blocklists,
 }
 
 /// The search field's quick filters (R-RUI-03).
@@ -62,6 +66,76 @@ pub struct RuleRow {
     pub remote: String,
     pub port_protocol: String,
     pub note: Option<String>,
+}
+
+/// One blocklist in the blocklists view: a catalogue list (added or not) or a custom one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlocklistRow {
+    /// The catalogue key, or `custom-<id>`.
+    pub key: String,
+    pub id: Option<BlocklistId>,
+    pub name: String,
+    /// Categories and licence, or the URL or file.
+    pub detail: String,
+    pub enabled: bool,
+    /// "235,901 entries · 3 lines skipped · updated 2 h ago", "Downloading…", …
+    pub status: String,
+    pub error: Option<String>,
+    /// Downloaded lists: how often they're checked.
+    pub refresh: Option<Refresh>,
+    pub removable: bool,
+}
+
+impl BlocklistRow {
+    /// On, but no copy yet and nothing went wrong: waiting for its first download.
+    pub fn entries_pending(&self) -> bool {
+        self.status == "Downloading…"
+    }
+}
+
+/// What the subscription panel shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubscriptionStatus {
+    pub url: String,
+    pub refresh: Refresh,
+    pub rules: usize,
+    pub updated: Option<String>,
+    pub error: Option<String>,
+}
+
+/// "1,234,567".
+pub fn thousands(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// "just now", "5 min ago", "3 h ago", "2 days ago".
+pub fn ago(now: Timestamp, then: Timestamp) -> String {
+    let mins = now.saturating_sub(then) / 60_000;
+    match mins {
+        0 => "just now".into(),
+        1..=59 => format!("{mins} min ago"),
+        60..=1439 => format!("{} h ago", mins / 60),
+        1440..=2879 => "1 day ago".into(),
+        _ => format!("{} days ago", mins / 1440),
+    }
+}
+
+fn https_url(url: &str) -> Result<String, String> {
+    let u = url.trim();
+    let rest = u.strip_prefix("https://").unwrap_or("");
+    let host = rest.split('/').next().unwrap_or("");
+    if host.is_empty() || host.contains(' ') || !host.contains('.') {
+        return Err("Enter an https:// address, such as https://example.com/list.txt.".into());
+    }
+    Ok(u.to_owned())
 }
 
 /// One undoable step, holding what's needed to apply it either way.
@@ -194,7 +268,7 @@ impl RulesViewModel {
         self.lib
             .rules()
             .filter(|(g, _)| match self.scope {
-                Scope::All => true,
+                Scope::All | Scope::Blocklists => true,
                 Scope::Group(id) => g.id == id,
             })
             .filter(|(_, r)| match self.filter {
@@ -284,6 +358,231 @@ impl RulesViewModel {
         self.lib.remove_profile(id)?;
         self.save();
         Ok(())
+    }
+
+    // ---- subscriptions and blocklists ----
+
+    /// Subscribes to an `.lsrules` URL (R-GRP-02): a read-only group named after the
+    /// file, due for download at once, shown in the table.
+    pub fn subscribe(&mut self, url: &str) -> Result<GroupId, String> {
+        let url = https_url(url)?;
+        let file = url.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+        let name = file
+            .split('.')
+            .next()
+            .filter(|n| !n.is_empty())
+            .unwrap_or("Subscription");
+        let id = self.lib.add_subscription(name, &url);
+        self.set_scope(Scope::Group(id));
+        self.save();
+        Ok(id)
+    }
+
+    pub fn subscription_status(&self, id: GroupId) -> Option<SubscriptionStatus> {
+        let g = self.lib.group(id)?;
+        let GroupSource::Subscription(d) = &g.source else {
+            return None;
+        };
+        Some(SubscriptionStatus {
+            url: d.url.clone(),
+            refresh: d.refresh,
+            rules: g.rules.len(),
+            updated: d.fetched.map(|t| ago(self.now, t)),
+            error: d.error.clone(),
+        })
+    }
+
+    pub fn set_subscription_refresh(&mut self, id: GroupId, refresh: Refresh) {
+        if let Some(GroupSource::Subscription(d)) = self.lib.group_mut(id).map(|g| &mut g.source) {
+            d.refresh = refresh;
+            self.save();
+        }
+    }
+
+    /// Makes a subscription or blocklist due now (Refresh Now).
+    pub fn refresh_now(&mut self, target: Target) {
+        match target {
+            Target::Group(id) => {
+                if let Some(GroupSource::Subscription(d)) =
+                    self.lib.group_mut(id).map(|g| &mut g.source)
+                {
+                    d.tried = None;
+                }
+            }
+            Target::Blocklist(id) => {
+                if let Some(b) = self.lib.blocklist_mut(id) {
+                    b.read = None;
+                    if let Some(d) = &mut b.download {
+                        d.tried = None;
+                    }
+                }
+            }
+        }
+        self.save();
+    }
+
+    /// What should be downloaded or read now.
+    pub fn due_jobs(&self) -> Vec<Job> {
+        sync::due_jobs(&self.lib, self.now)
+    }
+
+    /// Records finished downloads and saves.
+    pub fn apply_results(&mut self, results: Vec<JobResult>) {
+        for r in results {
+            sync::apply(&mut self.lib, r, self.now);
+        }
+        self.save();
+    }
+
+    fn blocklist_id(&self, key: &str) -> Option<BlocklistId> {
+        if let Some(n) = key.strip_prefix("custom-") {
+            return n.parse().ok().map(BlocklistId);
+        }
+        self.lib
+            .blocklists()
+            .iter()
+            .find(|b| b.source == BlocklistSource::Catalogue(key.to_owned()))
+            .map(|b| b.id)
+    }
+
+    /// The catalogue, then the user's own lists (R-BLK-01).
+    pub fn blocklist_rows(&self) -> Vec<BlocklistRow> {
+        let mut rows = Vec::new();
+        for c in sync::catalogue() {
+            let entry = self
+                .blocklist_id(&c.key)
+                .and_then(|id| self.lib.blocklist(id));
+            let detail = format!("{} · {}", c.categories.join(", "), c.licence);
+            rows.push(match entry {
+                Some(b) => self.row_for(b, c.key.clone(), detail, false),
+                None => BlocklistRow {
+                    key: c.key.clone(),
+                    id: None,
+                    name: c.name.clone(),
+                    detail,
+                    enabled: false,
+                    status: format!("About {} entries", thousands(c.approx_entries)),
+                    error: None,
+                    refresh: None,
+                    removable: false,
+                },
+            });
+        }
+        for b in self.lib.blocklists() {
+            let detail = match &b.source {
+                BlocklistSource::Catalogue(_) => continue,
+                BlocklistSource::Url => b
+                    .download
+                    .as_ref()
+                    .map(|d| d.url.clone())
+                    .unwrap_or_default(),
+                BlocklistSource::File(p) => p.display().to_string(),
+            };
+            rows.push(self.row_for(b, format!("custom-{}", b.id.0), detail, true));
+        }
+        rows
+    }
+
+    fn row_for(
+        &self,
+        b: &springtail_rules::library::BlocklistEntry,
+        key: String,
+        detail: String,
+        removable: bool,
+    ) -> BlocklistRow {
+        let updated = b
+            .download
+            .as_ref()
+            .and_then(|d| d.fetched)
+            .or(b.read)
+            .map(|t| ago(self.now, t));
+        let status = match b.entries {
+            None if b.enabled && b.error.is_none() => "Downloading…".to_owned(),
+            None => "Not downloaded".to_owned(),
+            Some(n) => {
+                let mut s = format!("{} entries", thousands(n));
+                if b.invalid_count > 0 {
+                    let lines = if b.invalid_count == 1 {
+                        "line"
+                    } else {
+                        "lines"
+                    };
+                    s.push_str(&format!(
+                        " · {} {lines} skipped",
+                        thousands(b.invalid_count)
+                    ));
+                }
+                if let Some(u) = updated {
+                    s.push_str(&format!(" · updated {u}"));
+                }
+                s
+            }
+        };
+        BlocklistRow {
+            key,
+            id: Some(b.id),
+            name: b.name.clone(),
+            detail,
+            enabled: b.enabled,
+            status,
+            error: b.error.clone(),
+            refresh: b.download.as_ref().map(|d| d.refresh),
+            removable,
+        }
+    }
+
+    /// Switches a catalogue list on (adding it the first time) or off.
+    pub fn set_catalogue_enabled(&mut self, key: &str, on: bool) {
+        let id = match self.blocklist_id(key) {
+            Some(id) => id,
+            None if on => match sync::add_from_catalogue(&mut self.lib, key) {
+                Some(id) => id,
+                None => return,
+            },
+            None => return,
+        };
+        self.lib.set_blocklist_enabled(id, on);
+        self.save();
+    }
+
+    pub fn set_blocklist_enabled_by_key(&mut self, key: &str, on: bool) {
+        if key.starts_with("custom-") {
+            if let Some(id) = self.blocklist_id(key) {
+                self.lib.set_blocklist_enabled(id, on);
+                self.save();
+            }
+        } else {
+            self.set_catalogue_enabled(key, on);
+        }
+    }
+
+    pub fn set_blocklist_refresh_by_key(&mut self, key: &str, refresh: Refresh) {
+        if let Some(id) = self.blocklist_id(key) {
+            self.lib.set_blocklist_refresh(id, refresh);
+            self.save();
+        }
+    }
+
+    /// Adds a list by https URL (R-BLK-04); returns its row key.
+    pub fn add_blocklist_url(&mut self, url: &str) -> Result<String, String> {
+        let url = https_url(url)?;
+        let id = sync::add_custom_url(&mut self.lib, "", &url);
+        self.save();
+        Ok(format!("custom-{}", id.0))
+    }
+
+    /// Adds a list from a file on this Mac (R-BLK-04); returns its row key.
+    pub fn add_blocklist_file(&mut self, path: &std::path::Path) -> String {
+        let id = sync::add_custom_file(&mut self.lib, path);
+        self.save();
+        format!("custom-{}", id.0)
+    }
+
+    pub fn remove_blocklist(&mut self, key: &str) {
+        if let Some(id) = self.blocklist_id(key) {
+            self.lib.remove_blocklist(id);
+            self.save();
+        }
     }
 
     /// Switches a whole group on or off in the active profile (R-GRP-01). Saved, not

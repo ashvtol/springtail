@@ -16,6 +16,7 @@ dev-screenshot = ["gpui/test-support", "gpui_platform/test-support"]
 springtail-core.workspace = true
 springtail-rules.workspace = true
 ipnet = "2"
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 springtail-store.workspace = true
 jiff = "0.2"
 serde.workspace = true

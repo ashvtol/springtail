@@ -1,6 +1,7 @@
 //! The Rules window (spec 005).
 
 pub mod matching;
+pub mod refresh;
 pub mod view_model;
 pub mod window;
 

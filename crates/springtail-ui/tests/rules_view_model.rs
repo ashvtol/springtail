@@ -363,3 +363,120 @@ fn r_grp_01_delete_group_undoable() {
     assert!(vm.redo());
     assert!(vm.library().group(work).is_none());
 }
+
+mod sync_ui {
+    use super::*;
+    use springtail_rules::library::{BlocklistFormat, Refresh};
+    use springtail_rules::sync::{JobResult, Outcome, Target, Validators};
+
+    fn list_done(target: Target, entries: usize, bad: usize) -> JobResult {
+        JobResult {
+            target,
+            result: Ok(Outcome::List {
+                format: BlocklistFormat::Domains,
+                entries,
+                invalid: vec![],
+                invalid_count: bad,
+            }),
+            validators: Validators::default(),
+        }
+    }
+
+    /// R-BLK-01 / R-BLK-02: the blocklist view lists the catalogue; switching one on makes
+    /// it due for download, and a finished download shows its size and skipped lines.
+    #[test]
+    fn r_blk_02_blocklist_rows() {
+        let mut vm = vm();
+        let rows = vm.blocklist_rows();
+        assert!(rows.len() >= 6 && rows.iter().all(|r| !r.enabled));
+        assert!(rows[0].status.starts_with("About "), "{}", rows[0].status);
+        assert!(rows[0].detail.contains("Unlicense"), "{}", rows[0].detail);
+        let key = rows[0].key.clone();
+        vm.set_catalogue_enabled(&key, true);
+        let jobs = vm.due_jobs();
+        assert_eq!(jobs.len(), 1);
+        let row = vm
+            .blocklist_rows()
+            .into_iter()
+            .find(|r| r.key == key)
+            .expect("row");
+        assert!(row.enabled);
+        assert_eq!(row.status, "Downloading…");
+        vm.apply_results(vec![list_done(jobs[0].target, 235_901, 3)]);
+        let row = vm
+            .blocklist_rows()
+            .into_iter()
+            .find(|r| r.key == key)
+            .expect("row");
+        assert_eq!(
+            row.status,
+            "235,901 entries · 3 lines skipped · updated just now"
+        );
+        assert!(vm.due_jobs().is_empty());
+        vm.set_now(Timestamp(NOW.0 + 2 * 3_600_000));
+        vm.set_blocklist_refresh_by_key(&key, Refresh::Hourly);
+        assert_eq!(vm.due_jobs().len(), 1, "hourly is due after two hours");
+        vm.set_catalogue_enabled(&key, false);
+        assert!(vm.due_jobs().is_empty());
+    }
+
+    /// R-BLK-04: custom lists by https URL (anything else is refused with a reason) or by
+    /// file; custom lists can be removed.
+    #[test]
+    fn r_blk_04_custom_lists() {
+        let mut vm = vm();
+        assert!(vm.add_blocklist_url("ftp://x.example/list").is_err());
+        assert!(vm.add_blocklist_url("not a url").is_err());
+        assert!(vm.add_blocklist_url("https://bad host/list").is_err());
+        assert!(vm.add_blocklist_url("https://nodot/list").is_err());
+        let key = vm
+            .add_blocklist_url("https://lists.example/mine.txt")
+            .expect("added");
+        let row = vm
+            .blocklist_rows()
+            .into_iter()
+            .find(|r| r.key == key)
+            .expect("row");
+        assert_eq!(row.name, "mine.txt");
+        assert!(row.removable && row.enabled);
+        let fkey = vm.add_blocklist_file(std::path::Path::new("/tmp/hosts.txt"));
+        assert!(
+            vm.blocklist_rows()
+                .iter()
+                .any(|r| r.key == fkey && r.detail.contains("/tmp/hosts.txt"))
+        );
+        vm.remove_blocklist(&key);
+        assert!(!vm.blocklist_rows().iter().any(|r| r.key == key));
+    }
+
+    /// R-GRP-02 / R-GRP-03: subscribing by URL makes a read-only group that's due for
+    /// download; a failure shows in its status and keeps the rules; Refresh Now makes it
+    /// due again.
+    #[test]
+    fn r_grp_02_subscribe() {
+        let mut vm = vm();
+        assert!(vm.subscribe("http://insecure.example/a.lsrules").is_err());
+        let g = vm
+            .subscribe("https://example.com/lists/ads.lsrules")
+            .expect("ok");
+        assert_eq!(vm.scope(), Scope::Group(g));
+        assert_eq!(vm.library().group(g).expect("g").name, "ads");
+        let jobs = vm.due_jobs();
+        assert_eq!(jobs.len(), 1);
+        vm.apply_results(vec![JobResult {
+            target: Target::Group(g),
+            result: Err("Couldn't download it: timed out.".into()),
+            validators: Validators::default(),
+        }]);
+        let s = vm.subscription_status(g).expect("status");
+        assert_eq!(s.error.as_deref(), Some("Couldn't download it: timed out."));
+        assert!(vm.due_jobs().is_empty(), "waits for the next period");
+        vm.refresh_now(Target::Group(g));
+        assert_eq!(vm.due_jobs().len(), 1);
+        vm.set_subscription_refresh(g, Refresh::Weekly);
+        assert_eq!(
+            vm.subscription_status(g).expect("s").refresh,
+            Refresh::Weekly
+        );
+    }
+}

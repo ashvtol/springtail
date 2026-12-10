@@ -16,7 +16,7 @@ use gpui::{
     ParentElement, Render, Role, SharedString, Styled, Subscription, Window, actions, div,
     prelude::*, px, uniform_list,
 };
-use springtail_rules::library::GroupId;
+use springtail_rules::library::{GroupId, Refresh};
 use springtail_rules::model::{
     Action, Direction, Lifetime, Mode, Ports, Process, Protocol, Remote, Rule, RuleId,
 };
@@ -34,9 +34,19 @@ pub fn key_bindings() -> Vec<KeyBinding> {
 }
 
 /// Name fields for the active profile (sidebar) and the group in view (group panel).
-const OTHER_FIELDS: [(&str, &str, &str); 2] = [
+const OTHER_FIELDS: [(&str, &str, &str); 4] = [
     ("profile-name", "Profile name", "Profile name"),
     ("group-name", "Group name", "Group name"),
+    (
+        "subscribe-url",
+        "Address of a rule list to subscribe to",
+        "https://…/rules.lsrules",
+    ),
+    (
+        "blocklist-url",
+        "Address of a blocklist to add",
+        "https://example.com/list.txt",
+    ),
 ];
 
 /// The editor's text fields, by name.
@@ -56,6 +66,8 @@ pub struct RulesWindow {
     errors: HashMap<&'static str, String>,
     /// The rule whose values the fields show.
     shown: Option<RuleId>,
+    /// The sidebar's subscribe field is open.
+    adding_subscription: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -92,6 +104,7 @@ impl RulesWindow {
             table_focus: cx.focus_handle(),
             fields,
             errors: HashMap::new(),
+            adding_subscription: false,
             shown: None,
             _subs: subs,
         };
@@ -127,7 +140,7 @@ impl RulesWindow {
             let lib = vm.library();
             let group = match vm.scope() {
                 Scope::Group(g) => lib.group(g).map(|g| g.name.clone()),
-                Scope::All => None,
+                Scope::All | Scope::Blocklists => None,
             };
             (lib.active_profile().name.clone(), group.unwrap_or_default())
         };
@@ -182,6 +195,46 @@ impl RulesWindow {
                         vm.rename_group(g, t);
                     }
                 });
+                return;
+            }
+            "subscribe-url" => {
+                if t.is_empty() {
+                    self.adding_subscription = false;
+                    self.errors.remove(name);
+                    cx.notify();
+                    return;
+                }
+                match self.edit(cx, |vm| vm.subscribe(t)) {
+                    Ok(_) => {
+                        self.adding_subscription = false;
+                        self.errors.remove(name);
+                        self.fields[name].update(cx, |f, cx| f.set_text("", cx));
+                        super::refresh::run_due(cx);
+                    }
+                    Err(msg) => {
+                        self.errors.insert(name, msg);
+                    }
+                }
+                cx.notify();
+                return;
+            }
+            "blocklist-url" => {
+                if t.is_empty() {
+                    self.errors.remove(name);
+                    cx.notify();
+                    return;
+                }
+                match self.edit(cx, |vm| vm.add_blocklist_url(t)) {
+                    Ok(_) => {
+                        self.errors.remove(name);
+                        self.fields[name].update(cx, |f, cx| f.set_text("", cx));
+                        super::refresh::run_due(cx);
+                    }
+                    Err(msg) => {
+                        self.errors.insert(name, msg);
+                    }
+                }
+                cx.notify();
                 return;
             }
             "profile-name" | "group-name" => {
@@ -328,11 +381,23 @@ impl RulesWindow {
         let scope = vm.scope();
         let lib = vm.library();
         let total = lib.rules().count();
+        let blocklists_on = lib.blocklists().iter().filter(|b| b.enabled).count();
+        let item = |g: &springtail_rules::library::RuleGroup| {
+            (g.id, g.name.clone(), g.rules.len(), lib.group_enabled(g.id))
+        };
         let groups: Vec<_> = lib
             .groups()
             .iter()
-            .map(|g| (g.id, g.name.clone(), g.rules.len(), lib.group_enabled(g.id)))
+            .filter(|g| g.is_local())
+            .map(item)
             .collect();
+        let subs: Vec<_> = lib
+            .groups()
+            .iter()
+            .filter(|g| !g.is_local())
+            .map(item)
+            .collect();
+        let adding = self.adding_subscription;
         let mut col = div()
             .id("rules-sidebar")
             .debug_selector(|| "rules-sidebar".into())
@@ -353,7 +418,18 @@ impl RulesWindow {
                 "rules-scope-all",
                 "All Rules",
                 total,
-                scope == Scope::All,
+                Scope::All,
+                scope,
+                None,
+                t,
+                cx,
+            ))
+            .child(self.sidebar_item(
+                "rules-scope-blocklists",
+                "Blocklists",
+                blocklists_on,
+                Scope::Blocklists,
+                scope,
                 None,
                 t,
                 cx,
@@ -374,7 +450,47 @@ impl RulesWindow {
                 &format!("rules-group-{}", id.0),
                 &name,
                 count,
-                scope == Scope::Group(id),
+                Scope::Group(id),
+                scope,
+                Some((id, on)),
+                t,
+                cx,
+            ));
+        }
+        // R-GRP-02: subscriptions, with + to subscribe by URL.
+        col = col.child(header_with_add(
+            "Subscriptions",
+            "rules-add-subscription",
+            "Subscribe to a Rule List",
+            t,
+            cx.listener(|this, _, window, cx| {
+                this.adding_subscription = true;
+                let f = this.fields["subscribe-url"].read(cx).focus_handle(cx);
+                f.focus(window, cx);
+                cx.notify();
+            }),
+        ));
+        if adding {
+            col = col.child(
+                div()
+                    .px(px(t.spacing.xs))
+                    .pb(px(t.spacing.xs))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(self.fields["subscribe-url"].clone())
+                    .when_some(self.errors.get("subscribe-url"), |d, msg| {
+                        d.child(error_text("subscribe-url-error", msg, t))
+                    }),
+            );
+        }
+        for (id, name, count, on) in subs {
+            col = col.child(self.sidebar_item(
+                &format!("rules-group-{}", id.0),
+                &name,
+                count,
+                Scope::Group(id),
+                scope,
                 Some((id, on)),
                 t,
                 cx,
@@ -473,6 +589,304 @@ impl RulesWindow {
         )
     }
 
+    /// R-GRP-02/03: a subscription in view, when no rule is selected: where it comes
+    /// from, when it last updated or why it failed, how often it refreshes.
+    fn render_subscription_panel(
+        &self,
+        id: GroupId,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let s = self.model.read(cx).subscription_status(id)?;
+        let p = &t.palette;
+        let status = match (&s.updated, s.rules) {
+            (Some(u), 1) => format!("1 rule · updated {u}"),
+            (Some(u), n) => format!("{n} rules · updated {u}"),
+            (None, _) if s.error.is_none() && super::refresh::available(cx) => {
+                "Downloading…".to_owned()
+            }
+            (None, _) if s.error.is_none() => "Downloads are off in this run".to_owned(),
+            (None, _) => "Not downloaded yet".to_owned(),
+        };
+        let target = springtail_rules::sync::Target::Group(id);
+        let refresh = s.refresh;
+        Some(
+            div()
+                .debug_selector(|| "subscription-panel".into())
+                .flex()
+                .flex_col()
+                .gap(px(t.spacing.m))
+                .child(
+                    div()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child("Subscription"),
+                )
+                .child(
+                    div()
+                        .text_color(p.secondary_label)
+                        .child("Its rules come from the list below and can't be edited here."),
+                )
+                .child(labelled("Address", s.url.clone(), t))
+                .child(form_row("Status", t).child(SharedString::from(status)))
+                .when_some(s.error.clone(), |d, e| {
+                    d.child(error_text("subscription-error", &e, t))
+                })
+                .child(form_row("Check for updates", t).child(segmented(
+                    "subscription-refresh",
+                    &refresh_options(refresh),
+                    t,
+                    cx,
+                    move |this, key, cx| {
+                        let r = refresh_from(key);
+                        this.edit(cx, |vm| vm.set_subscription_refresh(id, r));
+                    },
+                )))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(t.spacing.s))
+                        .child(button(
+                            "subscription-refresh-now",
+                            "Refresh Now",
+                            false,
+                            t,
+                            cx.listener(move |this, _, _, cx| {
+                                this.edit(cx, |vm| vm.refresh_now(target));
+                                super::refresh::run_due(cx);
+                            }),
+                        ))
+                        .child(button(
+                            "subscription-delete",
+                            "Unsubscribe",
+                            true,
+                            t,
+                            cx.listener(move |this, _, window, cx| {
+                                this.edit(cx, |vm| vm.delete_group(id));
+                                this.table_focus.focus(window, cx);
+                            }),
+                        )),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// R-BLK-01..04: the catalogue and the user's own lists, with their status.
+    fn render_blocklists(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = &t.palette;
+        let rows = self.model.read(cx).blocklist_rows();
+        let downloads = super::refresh::available(cx);
+        let mut list = div().flex().flex_col();
+        for (i, row) in rows.into_iter().enumerate() {
+            list = list.child(self.render_blocklist_row(i, row, downloads, t, cx));
+        }
+        div()
+            .id("blocklists-view")
+            .debug_selector(|| "blocklists-view".into())
+            .text_size(px(t.typography.body))
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(p.content_background)
+            .child(
+                div()
+                    .flex_none()
+                    .p(px(t.spacing.l))
+                    .flex()
+                    .flex_col()
+                    .gap(px(t.spacing.xs))
+                    .border_b_1()
+                    .border_color(p.separator)
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_size(px(t.typography.headline))
+                            .child("Blocklists"),
+                    )
+                    .child(div().text_color(p.secondary_label).child(
+                        "Lists of known ad, tracking, malware and fraud servers. Springtail \
+                         downloads the ones you switch on and keeps them up to date. They \
+                         block connections once the network filter is installed.",
+                    )),
+            )
+            .child(
+                div()
+                    .id("blocklist-rows")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(list),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .p(px(t.spacing.m))
+                    .flex()
+                    .flex_col()
+                    .gap(px(t.spacing.xs))
+                    .border_t_1()
+                    .border_color(p.separator)
+                    .child(
+                        div()
+                            .text_size(px(t.typography.caption))
+                            .text_color(p.secondary_label)
+                            .child("Add your own list: an https address, or a file on this Mac"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(t.spacing.s))
+                            .child(div().flex_1().child(self.fields["blocklist-url"].clone()))
+                            .child(button(
+                                "blocklist-add-file",
+                                "Choose File…",
+                                false,
+                                t,
+                                cx.listener(|this, _, _, cx| this.choose_blocklist_file(cx)),
+                            )),
+                    )
+                    .when_some(self.errors.get("blocklist-url"), |d, msg| {
+                        d.child(error_text("blocklist-url-error", msg, t))
+                    }),
+            )
+    }
+
+    fn render_blocklist_row(
+        &self,
+        ix: usize,
+        row: super::view_model::BlocklistRow,
+        downloads: bool,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = &t.palette;
+        let key: SharedString = row.key.clone().into();
+        let on = row.enabled;
+        let status = if on && row.entries_pending() && !downloads {
+            "Downloads are off in this run".to_owned()
+        } else {
+            row.status.clone()
+        };
+        let k = key.clone();
+        let mut main = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .child(SharedString::from(row.name.clone())),
+            )
+            .child(
+                div()
+                    .text_size(px(t.typography.caption))
+                    .text_color(p.secondary_label)
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(SharedString::from(row.detail.clone())),
+            )
+            .child(
+                div()
+                    .text_size(px(t.typography.caption))
+                    .text_color(p.secondary_label)
+                    .child(SharedString::from(status)),
+            );
+        if let Some(e) = &row.error {
+            main = main.child(error_text(&format!("blocklist-{key}-error"), e, t));
+        }
+        let mut controls = div().flex().flex_none().items_center().gap(px(t.spacing.s));
+        if let (true, Some(refresh)) = (on, row.refresh) {
+            let k2 = k.clone();
+            controls = controls.child(div().w(px(190.)).child(segmented(
+                format!("blocklist-{key}-refresh"),
+                &refresh_options(refresh),
+                t,
+                cx,
+                move |this, choice, cx| {
+                    let r = refresh_from(choice);
+                    this.edit(cx, |vm| vm.set_blocklist_refresh_by_key(&k2, r));
+                },
+            )));
+        }
+        if on && let Some(id) = row.id {
+            let target = springtail_rules::sync::Target::Blocklist(id);
+            controls = controls.child(button(
+                &format!("blocklist-{key}-refresh-now"),
+                "Refresh",
+                false,
+                t,
+                cx.listener(move |this, _, _, cx| {
+                    this.edit(cx, |vm| vm.refresh_now(target));
+                    super::refresh::run_due(cx);
+                }),
+            ));
+        }
+        if row.removable {
+            let k3 = k.clone();
+            controls = controls.child(button(
+                &format!("blocklist-{key}-remove"),
+                "Remove",
+                true,
+                t,
+                cx.listener(move |this, _, _, cx| {
+                    this.edit(cx, |vm| vm.remove_blocklist(&k3));
+                }),
+            ));
+        }
+        let k4 = k.clone();
+        div()
+            .px(px(t.spacing.l))
+            .py(px(t.spacing.s))
+            .flex()
+            .items_center()
+            .gap(px(t.spacing.m))
+            .when(ix % 2 == 1, |d| d.bg(p.alternate_row))
+            .child(checkbox(
+                format!("blocklist-{key}-enabled"),
+                on,
+                if on {
+                    "Switch list off"
+                } else {
+                    "Switch list on"
+                },
+                t,
+                cx.listener(move |this, _, _, cx| {
+                    this.edit(cx, |vm| vm.set_blocklist_enabled_by_key(&k4, !on));
+                    super::refresh::run_due(cx);
+                }),
+            ))
+            .child(main)
+            .child(controls)
+            .into_any_element()
+    }
+
+    fn choose_blocklist_file(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Add Blocklist".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.edit(cx, |vm| vm.add_blocklist_file(&path));
+                super::refresh::run_due(cx);
+            });
+        })
+        .detach();
+    }
+
     /// The group in view, when no rule is selected: its name and Delete.
     fn render_group_panel(&self, t: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let vm = self.model.read(cx);
@@ -481,7 +895,7 @@ impl RulesWindow {
         };
         let g = vm.library().group(id)?;
         if !g.is_local() {
-            return None;
+            return self.render_subscription_panel(id, t, cx);
         }
         let count = g.rules.len();
         let p = &t.palette;
@@ -533,14 +947,15 @@ impl RulesWindow {
         selector: &str,
         name: &str,
         count: usize,
-        selected: bool,
+        scope: Scope,
+        current: Scope,
         group: Option<(GroupId, bool)>,
         t: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = &t.palette;
         let sel: SharedString = selector.to_owned().into();
-        let scope = group.map_or(Scope::All, |(id, _)| Scope::Group(id));
+        let selected = scope == current;
         let fg = if selected { p.selected_text } else { p.label };
         div()
             .id(sel.clone())
@@ -660,10 +1075,22 @@ impl RulesWindow {
                 .items_center()
                 .justify_center()
                 .text_color(p.secondary_label)
-                .child(if self.model.read(cx).library().rules().next().is_none() {
-                    "No rules yet. Choose File ▸ New Rule to add one."
-                } else {
-                    "No rules match."
+                .child({
+                    let vm = self.model.read(cx);
+                    let searching = !vm.query().trim().is_empty() || vm.filter().is_some();
+                    let local = match vm.scope() {
+                        Scope::Group(g) => vm.library().group(g).map(|g| g.is_local()),
+                        _ => None,
+                    };
+                    if searching {
+                        "No rules match."
+                    } else if local == Some(false) {
+                        "No rules from this subscription yet."
+                    } else if local == Some(true) || vm.library().rules().next().is_none() {
+                        "No rules yet. Choose File ▸ New Rule to add one."
+                    } else {
+                        "No rules match."
+                    }
                 })
                 .into_any_element()
         } else {
@@ -1026,8 +1453,14 @@ impl Render for RulesWindow {
                     .min_h_0()
                     .flex()
                     .child(self.render_sidebar(&t, cx))
-                    .child(self.render_table(&t, cx))
-                    .child(self.render_editor(&t, cx)),
+                    .map(|d| {
+                        if self.model.read(cx).scope() == Scope::Blocklists {
+                            d.child(self.render_blocklists(&t, cx))
+                        } else {
+                            d.child(self.render_table(&t, cx))
+                                .child(self.render_editor(&t, cx))
+                        }
+                    }),
             )
     }
 }
@@ -1127,12 +1560,13 @@ fn chip(
 
 /// A row of mutually exclusive buttons; `options` are (key, label, selected).
 fn segmented(
-    prefix: &'static str,
+    prefix: impl Into<SharedString>,
     options: &[(&'static str, &'static str, bool)],
     t: &Theme,
     cx: &mut Context<RulesWindow>,
-    on_select: fn(&mut RulesWindow, &'static str, &mut Context<RulesWindow>),
+    on_select: impl Fn(&mut RulesWindow, &'static str, &mut Context<RulesWindow>) + Clone + 'static,
 ) -> impl IntoElement {
+    let prefix: SharedString = prefix.into();
     let p = &t.palette;
     let mut bar = div()
         .flex()
@@ -1157,7 +1591,10 @@ fn segmented(
                 .text_size(px(t.typography.caption))
                 .when(on, |d| d.bg(p.content_background).text_color(p.label))
                 .when(!on, |d| d.text_color(p.secondary_label))
-                .on_click(cx.listener(move |this, _, _, cx| on_select(this, key, cx)))
+                .on_click({
+                    let on_select = on_select.clone();
+                    cx.listener(move |this, _, _, cx| on_select(this, key, cx))
+                })
                 .child(label),
         );
     }
@@ -1189,4 +1626,56 @@ fn header_with_add(
                 .on_click(on_click)
                 .child("+"),
         )
+}
+
+fn error_text(selector: &str, msg: &str, t: &Theme) -> impl IntoElement {
+    let sel: SharedString = selector.to_owned().into();
+    div()
+        .debug_selector(move || sel.to_string())
+        .text_size(px(t.typography.caption))
+        .text_color(t.palette.deny)
+        .child(SharedString::from(msg.to_owned()))
+}
+
+fn button(
+    selector: &str,
+    label: &'static str,
+    destructive: bool,
+    t: &Theme,
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let p = &t.palette;
+    let sel: SharedString = selector.to_owned().into();
+    div()
+        .id(sel.clone())
+        .role(Role::Button)
+        .aria_label(label)
+        .debug_selector(move || sel.to_string())
+        .flex_none()
+        .px(px(t.spacing.m))
+        .h(px(22.))
+        .flex()
+        .items_center()
+        .rounded(px(t.radius.control))
+        .bg(p.separator)
+        .text_size(px(t.typography.caption))
+        .text_color(if destructive { p.deny } else { p.label })
+        .on_click(on_click)
+        .child(label)
+}
+
+fn refresh_options(r: Refresh) -> [(&'static str, &'static str, bool); 3] {
+    [
+        ("hourly", "Hourly", r == Refresh::Hourly),
+        ("daily", "Daily", r == Refresh::Daily),
+        ("weekly", "Weekly", r == Refresh::Weekly),
+    ]
+}
+
+fn refresh_from(key: &str) -> Refresh {
+    match key {
+        "hourly" => Refresh::Hourly,
+        "weekly" => Refresh::Weekly,
+        _ => Refresh::Daily,
+    }
 }
