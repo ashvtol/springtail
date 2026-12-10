@@ -1,0 +1,961 @@
+//! The Rules window (R-RUI-01): groups in the sidebar, the rules table, and an editor for
+//! the selected rule. Every change goes through [`RulesViewModel`], which saves it at
+//! once (R-RUI-02) and can undo it (R-RUI-04).
+
+use super::RulesModel;
+use super::view_model::{
+    QuickFilter, RuleRow, RulesViewModel, Scope, parse_ports_input, parse_process_input,
+    parse_remote_input, port_text, process_text, remote_text,
+};
+use crate::menus::{Delete, DuplicateRule, Find, NewRule, Redo, Undo};
+use crate::monitor::search_field::{SearchEvent, SearchField};
+use crate::theme::{Theme, theme};
+use crate::widgets::text_field::{TextField, TextFieldEvent};
+use gpui::{
+    AnyElement, App, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, KeyBinding,
+    ParentElement, Render, Role, SharedString, Styled, Subscription, Window, actions, div,
+    prelude::*, px, uniform_list,
+};
+use springtail_rules::library::GroupId;
+use springtail_rules::model::{
+    Action, Direction, Lifetime, Ports, Process, Protocol, Remote, Rule, RuleId,
+};
+use std::collections::HashMap;
+
+actions!(rules, [SelectPreviousRule, SelectNextRule]);
+
+/// Keys that only work in the Rules window's table.
+pub fn key_bindings() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new("backspace", Delete, Some("RulesTable")),
+        KeyBinding::new("up", SelectPreviousRule, Some("RulesTable")),
+        KeyBinding::new("down", SelectNextRule, Some("RulesTable")),
+    ]
+}
+
+/// The editor's text fields, by name.
+const FIELDS: [(&str, &str, &str); 4] = [
+    ("process", "Process", "Any process"),
+    ("remote", "Remote host or address", "Anywhere"),
+    ("ports", "Port", "Any port"),
+    ("note", "Note", "No note"),
+];
+
+pub struct RulesWindow {
+    model: Entity<RulesViewModel>,
+    search: Entity<SearchField>,
+    table_focus: FocusHandle,
+    fields: HashMap<&'static str, Entity<TextField>>,
+    /// Why a field's text was rejected, until it's fixed.
+    errors: HashMap<&'static str, String>,
+    /// The rule whose values the fields show.
+    shown: Option<RuleId>,
+    _subs: Vec<Subscription>,
+}
+
+impl RulesWindow {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let model = RulesModel::get(cx);
+        let search = cx.new(|cx| SearchField::new(cx).with_placeholder("Search rules"));
+        let mut subs = vec![
+            cx.observe(&model, |this, _, cx| {
+                this.sync_fields(cx);
+                cx.notify();
+            }),
+            cx.subscribe(&search, |this, _, ev: &SearchEvent, cx| {
+                let SearchEvent::Changed(q) = ev;
+                this.model.update(cx, |vm, cx| {
+                    vm.set_query(q);
+                    cx.notify();
+                });
+            }),
+        ];
+        let mut fields = HashMap::new();
+        for (name, label, placeholder) in FIELDS {
+            let f = cx
+                .new(|cx| TextField::new(&format!("rule-{name}"), label, placeholder, window, cx));
+            subs.push(cx.subscribe(&f, move |this, _, ev: &TextFieldEvent, cx| {
+                let TextFieldEvent::Submitted(text) = ev;
+                this.field_submitted(name, text, cx);
+            }));
+            fields.insert(name, f);
+        }
+        let mut this = Self {
+            model,
+            search,
+            table_focus: cx.focus_handle(),
+            fields,
+            errors: HashMap::new(),
+            shown: None,
+            _subs: subs,
+        };
+        this.sync_fields(cx);
+        this
+    }
+
+    /// One of the editor's text fields: "process", "remote", "ports" or "note".
+    pub fn field(&self, name: &str) -> Entity<TextField> {
+        self.fields[name].clone()
+    }
+
+    fn edit<R>(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut RulesViewModel) -> R) -> R {
+        self.model.update(cx, |vm, cx| {
+            vm.set_now(super::now());
+            let r = f(vm);
+            cx.notify();
+            r
+        })
+    }
+
+    fn selected_rule(&self, cx: &App) -> Option<Rule> {
+        let vm = self.model.read(cx);
+        vm.selected().and_then(|id| vm.library().rule(id).cloned())
+    }
+
+    /// Puts the selected rule's values in the fields. Fields holding rejected text keep
+    /// it while the same rule stays selected.
+    fn sync_fields(&mut self, cx: &mut Context<Self>) {
+        let rule = self.selected_rule(cx);
+        let id = rule.as_ref().map(|r| r.id);
+        if id != self.shown {
+            self.errors.clear();
+            self.shown = id;
+        }
+        for (name, _, _) in FIELDS {
+            if self.errors.contains_key(name) {
+                continue;
+            }
+            let text = match &rule {
+                None => String::new(),
+                Some(r) => match name {
+                    "process" => process_text(&r.process),
+                    "remote" => remote_text(&r.remote),
+                    "ports" => port_text(r.ports),
+                    _ => r.note.clone().unwrap_or_default(),
+                },
+            };
+            self.fields[name].update(cx, |f, cx| {
+                f.set_invalid(false, cx);
+                if f.text() != text {
+                    f.set_text(&text, cx);
+                }
+            });
+        }
+    }
+
+    fn field_submitted(&mut self, name: &'static str, text: &str, cx: &mut Context<Self>) {
+        let Some(mut rule) = self.selected_rule(cx) else {
+            return;
+        };
+        let parsed = match name {
+            "process" => parse_process_input(text).map(|p| rule.process = p),
+            "remote" => parse_remote_input(text).map(|r| rule.remote = r),
+            "ports" => parse_ports_input(text).map(|p| rule.ports = p),
+            _ => {
+                let t = text.trim();
+                rule.note = (!t.is_empty()).then(|| t.to_owned());
+                Ok(())
+            }
+        };
+        match parsed {
+            Err(msg) => {
+                self.errors.insert(name, msg);
+                self.fields[name].update(cx, |f, cx| f.set_invalid(true, cx));
+                cx.notify();
+            }
+            Ok(()) => {
+                self.errors.remove(name);
+                self.update_rule(rule, cx);
+                // The model may not change (same value), so sync here too.
+                self.sync_fields(cx);
+                cx.notify();
+            }
+        }
+    }
+
+    fn update_rule(&mut self, rule: Rule, cx: &mut Context<Self>) {
+        if let Err(e) = self.edit(cx, |vm| vm.update(rule)) {
+            log::warn!("can't edit rule: {e}");
+        }
+    }
+
+    fn change_selected(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Rule)) {
+        if let Some(mut rule) = self.selected_rule(cx) {
+            f(&mut rule);
+            self.update_rule(rule, cx);
+        }
+    }
+
+    /// The group a new rule goes in: the one in view if it's local, else the first local.
+    fn target_group(&self, cx: &App) -> Option<GroupId> {
+        let vm = self.model.read(cx);
+        let lib = vm.library();
+        if let Scope::Group(g) = vm.scope()
+            && lib.group(g).is_some_and(|g| g.is_local())
+        {
+            return Some(g);
+        }
+        lib.groups().iter().find(|g| g.is_local()).map(|g| g.id)
+    }
+
+    fn new_rule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(group) = self.target_group(cx) else {
+            return;
+        };
+        let rule = Rule {
+            id: RuleId(0),
+            action: Action::Allow,
+            process: Process::Any,
+            direction: Direction::Out,
+            remote: Remote::Any,
+            ports: Ports::Any,
+            protocol: Protocol::Any,
+            // Off until the user has said what it's for, so it changes nothing yet.
+            enabled: false,
+            lifetime: Lifetime::Forever,
+            note: None,
+        };
+        if self.edit(cx, |vm| vm.create(group, rule)).is_ok() {
+            self.sync_fields(cx);
+            let f = self.fields["remote"].read(cx).focus_handle(cx);
+            f.focus(window, cx);
+        }
+    }
+
+    fn duplicate(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.model.read(cx).selected() else {
+            return;
+        };
+        if let Err(e) = self.edit(cx, |vm| vm.duplicate(id)) {
+            log::warn!("can't duplicate: {e}");
+        }
+    }
+
+    fn delete(&mut self, cx: &mut Context<Self>) {
+        let rows = self.model.read(cx).rows();
+        let Some(id) = self.model.read(cx).selected() else {
+            return;
+        };
+        // Select the next row (or the one before) so the keyboard can keep going.
+        let ix = rows.iter().position(|r| r.id == id);
+        let next = ix.and_then(|i| {
+            rows.get(i + 1)
+                .or_else(|| i.checked_sub(1).and_then(|j| rows.get(j)))
+        });
+        let next = next.map(|r| r.id);
+        if let Err(e) = self.edit(cx, |vm| {
+            vm.delete(id)?;
+            vm.select(next);
+            Ok::<_, springtail_rules::library::LibraryError>(())
+        }) {
+            log::warn!("can't delete: {e}");
+        }
+    }
+
+    fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let rows = self.model.read(cx).rows();
+        if rows.is_empty() {
+            return;
+        }
+        let cur = self
+            .model
+            .read(cx)
+            .selected()
+            .and_then(|id| rows.iter().position(|r| r.id == id));
+        let ix = match cur {
+            None => 0,
+            Some(i) => (i as isize + delta).clamp(0, rows.len() as isize - 1) as usize,
+        };
+        let id = rows[ix].id;
+        self.model.update(cx, |vm, cx| {
+            vm.select(Some(id));
+            cx.notify();
+        });
+    }
+
+    // ---- rendering ----
+
+    fn render_sidebar(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = &t.palette;
+        let vm = self.model.read(cx);
+        let scope = vm.scope();
+        let lib = vm.library();
+        let total = lib.rules().count();
+        let groups: Vec<_> = lib
+            .groups()
+            .iter()
+            .map(|g| (g.id, g.name.clone(), g.rules.len(), lib.group_enabled(g.id)))
+            .collect();
+        let mut col = div()
+            .id("rules-sidebar")
+            .debug_selector(|| "rules-sidebar".into())
+            .w(px(210.))
+            .h_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .px(px(t.spacing.s))
+            .py(px(t.spacing.s))
+            .bg(p.sidebar_background)
+            .border_r_1()
+            .border_color(p.separator)
+            .overflow_y_scroll()
+            .child(section_header("Library", t))
+            .child(self.sidebar_item(
+                "rules-scope-all",
+                "All Rules",
+                total,
+                scope == Scope::All,
+                None,
+                t,
+                cx,
+            ))
+            .child(section_header("Groups", t));
+        for (id, name, count, on) in groups {
+            col = col.child(self.sidebar_item(
+                &format!("rules-group-{}", id.0),
+                &name,
+                count,
+                scope == Scope::Group(id),
+                Some((id, on)),
+                t,
+                cx,
+            ));
+        }
+        col
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn sidebar_item(
+        &self,
+        selector: &str,
+        name: &str,
+        count: usize,
+        selected: bool,
+        group: Option<(GroupId, bool)>,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = &t.palette;
+        let sel: SharedString = selector.to_owned().into();
+        let scope = group.map_or(Scope::All, |(id, _)| Scope::Group(id));
+        let fg = if selected { p.selected_text } else { p.label };
+        div()
+            .id(sel.clone())
+            .role(Role::ListItem)
+            .aria_label(SharedString::from(name.to_owned()))
+            .debug_selector({
+                let s = sel.clone();
+                move || s.to_string()
+            })
+            .h(px(t.row_height.sidebar))
+            .px(px(t.spacing.s))
+            .flex()
+            .items_center()
+            .gap(px(t.spacing.s))
+            .rounded(px(t.radius.control))
+            .text_size(px(t.typography.body))
+            .text_color(fg)
+            .when(selected, |d| d.bg(p.selected_content_background))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.model.update(cx, |vm, cx| {
+                    vm.set_scope(scope);
+                    cx.notify();
+                });
+            }))
+            .when_some(group, |d, (id, on)| {
+                d.child(checkbox(
+                    format!("{sel}-enabled"),
+                    on,
+                    if on {
+                        "Turn group off"
+                    } else {
+                        "Turn group on"
+                    },
+                    t,
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.edit(cx, |vm| vm.set_group_enabled(id, !on));
+                    }),
+                ))
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(SharedString::from(name.to_owned())),
+            )
+            .child(
+                div()
+                    .text_size(px(t.typography.caption))
+                    .text_color(if selected { fg } else { p.secondary_label })
+                    .child(SharedString::from(count.to_string())),
+            )
+            .into_any_element()
+    }
+
+    fn render_filters(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let current = self.model.read(cx).filter();
+        let mut bar = div()
+            .flex()
+            .flex_none()
+            .gap(px(t.spacing.xs))
+            .px(px(t.spacing.s))
+            .py(px(t.spacing.xs))
+            .border_b_1()
+            .border_color(t.palette.separator);
+        for f in QuickFilter::ALL {
+            let on = current == Some(f);
+            let key = match f {
+                QuickFilter::RecentlyChanged => "recently-changed",
+                QuickFilter::Deny => "deny",
+                QuickFilter::Disabled => "disabled",
+                QuickFilter::Redundant => "redundant",
+            };
+            bar = bar.child(chip(
+                format!("rules-filter-{key}"),
+                f.label(),
+                on,
+                t,
+                cx.listener(move |this, _, _, cx| {
+                    this.model.update(cx, |vm, cx| {
+                        vm.set_filter(if on { None } else { Some(f) });
+                        cx.notify();
+                    });
+                }),
+            ));
+        }
+        bar
+    }
+
+    fn render_table(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = &t.palette;
+        let rows = self.model.read(cx).rows();
+        let count = rows.len();
+        let header = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(24.))
+            .px(px(t.spacing.s))
+            .gap(px(t.spacing.s))
+            .border_b_1()
+            .border_color(p.separator)
+            .text_size(px(t.typography.caption))
+            .text_color(p.secondary_label)
+            .child(div().w(px(18.)))
+            .child(column("rules-col-action", "Action", Some(56.)))
+            .child(column("rules-col-process", "Process", None))
+            .child(column("rules-col-remote", "Remote", None))
+            .child(column("rules-col-port", "Port", Some(120.)))
+            .child(column("rules-col-group", "Group", Some(100.)));
+        let body: AnyElement = if count == 0 {
+            div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(p.secondary_label)
+                .child(if self.model.read(cx).library().rules().next().is_none() {
+                    "No rules yet. Choose File ▸ New Rule to add one."
+                } else {
+                    "No rules match."
+                })
+                .into_any_element()
+        } else {
+            uniform_list(
+                "rule-rows",
+                count,
+                cx.processor(
+                    move |this: &mut Self, range: std::ops::Range<usize>, _w, cx| {
+                        let t = theme(cx).clone();
+                        let rows = this.model.read(cx).rows();
+                        let selected = this.model.read(cx).selected();
+                        range
+                            .filter_map(|ix| {
+                                rows.get(ix)
+                                    .map(|r| this.render_row(ix, r, selected == Some(r.id), &t, cx))
+                            })
+                            .collect::<Vec<_>>()
+                    },
+                ),
+            )
+            .flex_1()
+            .into_any_element()
+        };
+        div()
+            .id("rules-table")
+            .debug_selector(|| "rules-table".into())
+            .key_context("RulesTable")
+            .track_focus(&self.table_focus)
+            .on_action(cx.listener(|this, _: &Delete, _, cx| this.delete(cx)))
+            .on_action(
+                cx.listener(|this, _: &SelectPreviousRule, _, cx| this.move_selection(-1, cx)),
+            )
+            .on_action(cx.listener(|this, _: &SelectNextRule, _, cx| this.move_selection(1, cx)))
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(p.content_background)
+            .child(self.render_filters(t, cx))
+            .child(header)
+            .child(body)
+    }
+
+    fn render_row(
+        &self,
+        ix: usize,
+        row: &RuleRow,
+        selected: bool,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = &t.palette;
+        let id = row.id;
+        let on = row.enabled;
+        let fg = if selected {
+            p.selected_text
+        } else if on {
+            p.label
+        } else {
+            p.tertiary_label
+        };
+        let (verb, colour) = match row.action {
+            Action::Allow => ("Allow", p.allow),
+            Action::Deny => ("Deny", p.deny),
+        };
+        let label = format!(
+            "{verb} {} to {}, {}",
+            row.process, row.remote, row.port_protocol
+        );
+        let cell = |text: &str, w: Option<f32>| {
+            let d = div()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(SharedString::from(text.to_owned()));
+            match w {
+                Some(w) => d.w(px(w)).flex_none(),
+                None => d.flex_1().min_w_0(),
+            }
+        };
+        let read_only = row.read_only;
+        div()
+            .id(("rule-row", id.0))
+            .role(Role::Row)
+            .aria_label(SharedString::from(label))
+            .debug_selector(move || format!("rule-row-{ix}"))
+            .w_full()
+            .h(px(t.row_height.table))
+            .px(px(t.spacing.s))
+            .flex()
+            .items_center()
+            .gap(px(t.spacing.s))
+            .text_size(px(t.typography.body))
+            .text_color(fg)
+            .when(ix % 2 == 1 && !selected, |d| d.bg(p.alternate_row))
+            .when(selected, |d| d.bg(p.selected_content_background))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.model.update(cx, |vm, cx| {
+                    vm.select(Some(id));
+                    cx.notify();
+                });
+                this.table_focus.focus(window, cx);
+            }))
+            .child(div().w(px(18.)).flex_none().child(if read_only {
+                div().into_any_element()
+            } else {
+                checkbox(
+                    format!("rule-row-{ix}-enabled"),
+                    on,
+                    if on { "Disable rule" } else { "Enable rule" },
+                    t,
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if let Err(e) = this.edit(cx, |vm| vm.set_enabled(id, !on)) {
+                            log::warn!("can't switch rule: {e}");
+                        }
+                    }),
+                )
+                .into_any_element()
+            }))
+            .child(cell(verb, Some(56.)).text_color(if selected { fg } else { colour }))
+            .child(cell(&row.process, None))
+            .child(cell(&row.remote, None))
+            .child(cell(&row.port_protocol, Some(120.)))
+            .child(cell(&row.group_name, Some(100.)).text_color(if selected {
+                fg
+            } else {
+                p.secondary_label
+            }))
+            .into_any_element()
+    }
+
+    fn render_editor(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = &t.palette;
+        let shell = div()
+            .id("rule-editor")
+            .debug_selector(|| "rule-editor".into())
+            .w(px(300.))
+            .h_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(t.spacing.m))
+            .p(px(t.spacing.l))
+            .bg(p.window_background)
+            .border_l_1()
+            .border_color(p.separator)
+            .text_size(px(t.typography.body))
+            .text_color(p.label)
+            .overflow_y_scroll();
+        let Some(rule) = self.selected_rule(cx) else {
+            return shell.child(
+                div()
+                    .debug_selector(|| "rule-editor-empty".into())
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(t.spacing.s))
+                    .text_color(p.secondary_label)
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child("No Rule Selected"),
+                    )
+                    .child("Select a rule to edit it."),
+            );
+        };
+        let read_only = self
+            .model
+            .read(cx)
+            .library()
+            .group_of(rule.id)
+            .and_then(|g| self.model.read(cx).library().group(g))
+            .is_some_and(|g| !g.is_local());
+        if read_only {
+            return shell
+                .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("Subscribed Rule"))
+                .child(div().text_color(p.secondary_label).child("Rules from a subscription can't be edited. Duplicate it into one of your groups to change it."))
+                .child(labelled("Process", process_text(&rule.process), t))
+                .child(labelled("Remote", remote_text(&rule.remote), t))
+                .child(labelled("Port", port_text(rule.ports), t));
+        }
+        let action = rule.action;
+        let protocol = rule.protocol;
+        let direction = rule.direction;
+        shell
+            .child(form_row("Action", t).child(segmented(
+                "rule-action",
+                &[
+                    ("allow", "Allow", action == Action::Allow),
+                    ("deny", "Deny", action == Action::Deny),
+                ],
+                t,
+                cx,
+                |this, key, cx| {
+                    let a = if key == "allow" {
+                        Action::Allow
+                    } else {
+                        Action::Deny
+                    };
+                    this.change_selected(cx, |r| r.action = a);
+                },
+            )))
+            .child(self.field_row("process", "Process", t))
+            .child(self.field_row("remote", "Remote", t))
+            .child(self.field_row("ports", "Port", t))
+            .child(form_row("Protocol", t).child(segmented(
+                "rule-protocol",
+                &[
+                    ("any", "Any", protocol == Protocol::Any),
+                    ("tcp", "TCP", protocol == Protocol::Tcp),
+                    ("udp", "UDP", protocol == Protocol::Udp),
+                    ("icmp", "ICMP", protocol == Protocol::Icmp),
+                ],
+                t,
+                cx,
+                |this, key, cx| {
+                    let pr = match key {
+                        "tcp" => Protocol::Tcp,
+                        "udp" => Protocol::Udp,
+                        "icmp" => Protocol::Icmp,
+                        _ => Protocol::Any,
+                    };
+                    this.change_selected(cx, |r| r.protocol = pr);
+                },
+            )))
+            .child(form_row("Direction", t).child(segmented(
+                "rule-direction",
+                &[
+                    ("out", "Outgoing", direction == Direction::Out),
+                    ("in", "Incoming", direction == Direction::In),
+                    ("both", "Both", direction == Direction::Both),
+                ],
+                t,
+                cx,
+                |this, key, cx| {
+                    let d = match key {
+                        "in" => Direction::In,
+                        "both" => Direction::Both,
+                        _ => Direction::Out,
+                    };
+                    this.change_selected(cx, |r| r.direction = d);
+                },
+            )))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(t.spacing.s))
+                    .child(checkbox(
+                        "rule-enabled".into(),
+                        rule.enabled,
+                        if rule.enabled {
+                            "Disable rule"
+                        } else {
+                            "Enable rule"
+                        },
+                        t,
+                        cx.listener(move |this, _, _, cx| {
+                            let on = !rule.enabled;
+                            this.change_selected(cx, |r| r.enabled = on);
+                        }),
+                    ))
+                    .child("Enabled"),
+            )
+            .child(self.field_row("note", "Note", t))
+    }
+
+    fn field_row(&self, name: &'static str, label: &str, t: &Theme) -> impl IntoElement {
+        let mut row = form_row(label, t).child(self.fields[name].clone());
+        if let Some(msg) = self.errors.get(name) {
+            row = row.child(
+                div()
+                    .debug_selector(move || format!("rule-{name}-error"))
+                    .text_size(px(t.typography.caption))
+                    .text_color(t.palette.deny)
+                    .child(SharedString::from(msg.clone())),
+            );
+        }
+        row
+    }
+}
+
+impl Focusable for RulesWindow {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.table_focus.clone()
+    }
+}
+
+impl Render for RulesWindow {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme(cx).clone();
+        let p = &t.palette;
+        let can_add = self.target_group(cx).is_some();
+        div()
+            .key_context("Rules")
+            .on_action(cx.listener(|this, _: &NewRule, window, cx| this.new_rule(window, cx)))
+            .on_action(cx.listener(|this, _: &DuplicateRule, _, cx| this.duplicate(cx)))
+            .on_action(cx.listener(|this, _: &Undo, _, cx| {
+                this.edit(cx, |vm| vm.undo());
+            }))
+            .on_action(cx.listener(|this, _: &Redo, _, cx| {
+                this.edit(cx, |vm| vm.redo());
+            }))
+            .on_action(cx.listener(|this, _: &Find, window, cx| {
+                let f = this.search.read(cx).focus_handle(cx);
+                f.focus(window, cx);
+            }))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(p.window_background)
+            .text_color(p.label)
+            .font_family(crate::theme::SYSTEM_FONT)
+            .child(
+                div()
+                    .h(px(52.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .pl(px(88.))
+                    .pr(px(t.spacing.m))
+                    .gap(px(t.spacing.m))
+                    .border_b_1()
+                    .border_color(p.separator)
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_size(px(t.typography.headline))
+                            .child("Rules"),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .id("rules-add")
+                            .role(Role::Button)
+                            .aria_label("New Rule")
+                            .debug_selector(|| "rules-add".into())
+                            .px(px(t.spacing.s))
+                            .h(px(24.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(t.radius.control))
+                            .text_color(if can_add { p.label } else { p.tertiary_label })
+                            .hover(|d| d.bg(p.separator))
+                            .on_click(cx.listener(|this, _, window, cx| this.new_rule(window, cx)))
+                            .child("＋"),
+                    )
+                    .child(div().w(px(220.)).child(self.search.clone())),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(self.render_sidebar(&t, cx))
+                    .child(self.render_table(&t, cx))
+                    .child(self.render_editor(&t, cx)),
+            )
+    }
+}
+
+// ---- small controls ----
+
+fn section_header(text: &'static str, t: &Theme) -> impl IntoElement {
+    div()
+        .pt(px(t.spacing.s))
+        .pb(px(2.))
+        .px(px(t.spacing.s))
+        .text_size(px(t.typography.caption))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(t.palette.secondary_label)
+        .child(text)
+}
+
+fn column(selector: &'static str, text: &'static str, width: Option<f32>) -> impl IntoElement {
+    let d = div()
+        .debug_selector(move || selector.into())
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .child(text);
+    match width {
+        Some(w) => d.w(px(w)).flex_none(),
+        None => d.flex_1().min_w_0(),
+    }
+}
+
+fn form_row(label: &str, t: &Theme) -> gpui::Div {
+    div().flex().flex_col().gap(px(t.spacing.xs)).child(
+        div()
+            .text_size(px(t.typography.caption))
+            .text_color(t.palette.secondary_label)
+            .child(SharedString::from(label.to_owned())),
+    )
+}
+
+fn labelled(label: &str, value: String, t: &Theme) -> impl IntoElement {
+    form_row(label, t).child(SharedString::from(value))
+}
+
+fn checkbox(
+    selector: String,
+    checked: bool,
+    label: &'static str,
+    t: &Theme,
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let p = &t.palette;
+    let sel: SharedString = selector.into();
+    div()
+        .id(sel.clone())
+        .role(Role::CheckBox)
+        .aria_label(label)
+        .debug_selector(move || sel.to_string())
+        .size(px(14.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(3.))
+        .border_1()
+        .border_color(if checked { p.accent } else { p.secondary_label })
+        .when(checked, |d| d.bg(p.accent))
+        .text_size(px(10.))
+        .text_color(p.selected_text)
+        .on_click(on_click)
+        .child(if checked { "✓" } else { "" })
+}
+
+fn chip(
+    selector: String,
+    text: &'static str,
+    on: bool,
+    t: &Theme,
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let p = &t.palette;
+    let sel: SharedString = selector.into();
+    div()
+        .id(sel.clone())
+        .role(Role::Button)
+        .aria_label(text)
+        .debug_selector(move || sel.to_string())
+        .px(px(t.spacing.s))
+        .h(px(20.))
+        .flex()
+        .items_center()
+        .rounded(px(10.))
+        .text_size(px(t.typography.caption))
+        .when(on, |d| d.bg(p.accent).text_color(p.selected_text))
+        .when(!on, |d| d.bg(p.separator).text_color(p.label))
+        .on_click(on_click)
+        .child(text)
+}
+
+/// A row of mutually exclusive buttons; `options` are (key, label, selected).
+fn segmented(
+    prefix: &'static str,
+    options: &[(&'static str, &'static str, bool)],
+    t: &Theme,
+    cx: &mut Context<RulesWindow>,
+    on_select: fn(&mut RulesWindow, &'static str, &mut Context<RulesWindow>),
+) -> impl IntoElement {
+    let p = &t.palette;
+    let mut bar = div()
+        .flex()
+        .p(px(2.))
+        .gap(px(2.))
+        .rounded(px(t.radius.control))
+        .bg(p.separator);
+    for &(key, label, on) in options {
+        let sel: SharedString = format!("{prefix}-{key}").into();
+        bar = bar.child(
+            div()
+                .id(sel.clone())
+                .role(Role::RadioButton)
+                .aria_label(label)
+                .debug_selector(move || sel.to_string())
+                .flex_1()
+                .h(px(20.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(t.radius.control - 1.))
+                .text_size(px(t.typography.caption))
+                .when(on, |d| d.bg(p.content_background).text_color(p.label))
+                .when(!on, |d| d.text_color(p.secondary_label))
+                .on_click(cx.listener(move |this, _, _, cx| on_select(this, key, cx)))
+                .child(label),
+        );
+    }
+    bar
+}

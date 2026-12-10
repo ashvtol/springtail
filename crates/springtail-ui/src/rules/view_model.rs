@@ -215,6 +215,13 @@ impl RulesViewModel {
 
     // ---- edits ----
 
+    /// Switches a whole group on or off in the active profile (R-GRP-01). Saved, not
+    /// undoable: it's a switch, and the checkbox shows its state.
+    pub fn set_group_enabled(&mut self, id: GroupId, on: bool) {
+        self.lib.set_group_enabled(id, on);
+        self.save();
+    }
+
     fn apply(&mut self, edit: &Edit, forward: bool) -> Result<(), LibraryError> {
         match (edit, forward) {
             (Edit::Insert { group, index, rule }, true)
@@ -358,7 +365,14 @@ fn row_matches(row: &RuleRow, q: &str) -> bool {
 pub fn process_text(p: &Process) -> String {
     match p {
         Process::Any => "Any process".into(),
-        Process::Signed { signing_id, .. } => signing_id.clone(),
+        Process::Signed {
+            signing_id,
+            team_id: None,
+        } => signing_id.clone(),
+        Process::Signed {
+            signing_id,
+            team_id: Some(team),
+        } => format!("{signing_id}@{team}"),
         Process::Path(path) => path.clone(),
         Process::Group(g) => format!("Group: {g}"),
     }
@@ -376,13 +390,17 @@ pub fn remote_text(r: &Remote) -> String {
     }
 }
 
-/// Port and protocol, plus the direction when it isn't outgoing.
-pub fn port_protocol_text(r: &Rule) -> String {
-    let port = match r.ports {
+pub fn port_text(p: Ports) -> String {
+    match p {
         Ports::Any => "Any port".to_owned(),
         Ports::Single(p) => p.to_string(),
         Ports::Range(a, b) => format!("{a}–{b}"),
-    };
+    }
+}
+
+/// Port and protocol, plus the direction when it isn't outgoing.
+pub fn port_protocol_text(r: &Rule) -> String {
+    let port = port_text(r.ports);
     let proto = match r.protocol {
         Protocol::Any => "",
         Protocol::Tcp => " · TCP",
@@ -395,4 +413,101 @@ pub fn port_protocol_text(r: &Rule) -> String {
         Direction::Both => " · both ways",
     };
     format!("{port}{proto}{dir}")
+}
+
+// ---- the editor's text fields ----
+
+fn is_name(s: &str, extra: &[char]) -> bool {
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.' || extra.contains(&c))
+}
+
+fn is_host(h: &str) -> bool {
+    is_name(h, &['_']) && h.split('.').all(|label| !label.is_empty()) && h.contains('.')
+}
+
+/// The remote field: a host name, `*.domain` (with its subdomains), an IP address, a
+/// CIDR range, "local network" or "anywhere".
+pub fn parse_remote_input(text: &str) -> Result<Remote, String> {
+    let t = text.trim().to_lowercase();
+    if t.is_empty() || t == "any" || t == "anywhere" {
+        return Ok(Remote::Any);
+    }
+    if t == "local" || t == "local network" {
+        return Ok(Remote::LocalNetwork);
+    }
+    if let Ok(ip) = t.parse() {
+        return Ok(Remote::Ip(ip));
+    }
+    if let Ok(net) = t.parse::<ipnet::IpNet>() {
+        return Ok(Remote::Cidr(net.trunc()));
+    }
+    if let Some(d) = t.strip_prefix("*.")
+        && is_host(d)
+    {
+        return Ok(Remote::Domain(d.to_owned()));
+    }
+    if is_host(&t) {
+        return Ok(Remote::Host(t));
+    }
+    Err(
+        "Enter a host name such as example.com, *.example.com for a domain and its \
+         subdomains, an IP address or range such as 10.0.0.0/8, or Anywhere."
+            .into(),
+    )
+}
+
+/// The process field: a code-signing ID (optionally `id@TEAMID`), a path starting with
+/// `/`, `group:<name>`, or "any".
+pub fn parse_process_input(text: &str) -> Result<Process, String> {
+    let t = text.trim();
+    if t.is_empty() || t.eq_ignore_ascii_case("any") || t.eq_ignore_ascii_case("any process") {
+        return Ok(Process::Any);
+    }
+    if t.starts_with('/') {
+        return Ok(Process::Path(t.to_owned()));
+    }
+    if let Some(g) = t
+        .get(..6)
+        .filter(|p| p.eq_ignore_ascii_case("group:"))
+        .map(|_| &t[6..])
+    {
+        let g = g.trim();
+        if !g.is_empty() {
+            return Ok(Process::Group(g.to_owned()));
+        }
+    }
+    let (id, team) = match t.split_once('@') {
+        Some((id, team)) => (id, Some(team)),
+        None => (t, None),
+    };
+    if is_name(id, &['_']) && team.is_none_or(|t| is_name(t, &[])) {
+        return Ok(Process::Signed {
+            signing_id: id.to_owned(),
+            team_id: team.map(str::to_owned),
+        });
+    }
+    Err(
+        "Enter an app's signing ID such as com.apple.Safari (add @TEAMID to require its \
+         team), a program path starting with /, or Any process."
+            .into(),
+    )
+}
+
+/// The port field: one port, a range such as 8000-8080, or "any".
+pub fn parse_ports_input(text: &str) -> Result<Ports, String> {
+    let t = text.trim();
+    let bad = || "Enter a port from 1 to 65535, a range such as 8000-8080, or Any port.".to_owned();
+    if t.is_empty() || t.eq_ignore_ascii_case("any") || t.eq_ignore_ascii_case("any port") {
+        return Ok(Ports::Any);
+    }
+    let port = |s: &str| s.trim().parse::<u16>().ok().filter(|p| *p > 0);
+    match t.split_once(['-', '–']) {
+        Some((a, b)) => match (port(a), port(b)) {
+            (Some(a), Some(b)) if a <= b => Ok(Ports::Range(a, b)),
+            _ => Err(bad()),
+        },
+        None => port(t).map(Ports::Single).ok_or_else(bad),
+    }
 }

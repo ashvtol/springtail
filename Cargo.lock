@@ -5274,6 +5274,7 @@ dependencies = [
  "gpui-pre-platform",
  "image",
  "insta",
+ "ipnet",
  "jiff",
  "log",
  "objc2 0.6.5",

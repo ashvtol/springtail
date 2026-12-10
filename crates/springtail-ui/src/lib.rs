@@ -15,4 +15,5 @@ pub mod monitor;
 pub mod rules;
 pub mod status_item;
 pub mod theme;
+pub mod widgets;
 pub mod window_state;

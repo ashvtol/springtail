@@ -29,6 +29,14 @@ fn main() {
         capture::install_file_actions(appearance.clone(), cx);
         springtail_ui::app::install_window_actions(cx);
         cx.bind_keys(springtail_ui::monitor::view::key_bindings());
+        cx.bind_keys(springtail_ui::rules::window::key_bindings());
+        // The demo shows sample rules and saves nothing; otherwise the user's library.
+        if args.first().is_some_and(|a| a == "--demo") {
+            springtail_ui::rules::install(springtail_ui::rules::demo_library(), None, cx);
+        } else {
+            let file = springtail_ui::rules::default_library_file();
+            springtail_ui::rules::install(file.load(), Some(file), cx);
+        }
 
         let feed = match args
             .iter()
@@ -49,7 +57,13 @@ fn main() {
         }
         let window = open_main_window(feed, appearance, cx);
         #[cfg(feature = "dev-screenshot")]
-        if let Ok(path) = std::env::var("SPRINGTAIL_SCREENSHOT")
+        if let (Ok(path), Ok(how)) = (
+            std::env::var("SPRINGTAIL_SCREENSHOT"),
+            std::env::var("SPRINGTAIL_SCREENSHOT_RULES"),
+        ) {
+            window.detach_and_log_err(cx);
+            dev_rules_screenshot(how, path, cx);
+        } else if let Ok(path) = std::env::var("SPRINGTAIL_SCREENSHOT")
             && std::env::var("SPRINGTAIL_SCREENSHOT_CC").is_err()
         {
             dev_screenshot(window, path, cx);
@@ -155,6 +169,55 @@ fn dev_screenshot(
             window.draw(cx).clear(cx);
             let result = window.render_to_image();
             match result {
+                Ok(img) => {
+                    if let Err(e) = img.save(&path) {
+                        eprintln!("screenshot save failed: {e}");
+                    }
+                }
+                Err(e) => eprintln!("screenshot failed: {e:#}"),
+            }
+        });
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
+}
+
+/// Dev hook: `SPRINGTAIL_SCREENSHOT_RULES=<n>[,filter=<deny|disabled|redundant|recent>]`
+/// opens the Rules window, selects the n-th rule (none if `-`), renders it and quits.
+#[cfg(feature = "dev-screenshot")]
+fn dev_rules_screenshot(how: String, path: String, cx: &mut App) {
+    use springtail_ui::rules::view_model::QuickFilter;
+    use std::time::Duration;
+    let window = springtail_ui::rules::show_rules(cx);
+    let mut parts = how.split(',');
+    let pick: Option<usize> = parts.next().and_then(|n| n.parse().ok());
+    let filter = parts
+        .find_map(|p| p.strip_prefix("filter="))
+        .and_then(|f| match f {
+            "deny" => Some(QuickFilter::Deny),
+            "disabled" => Some(QuickFilter::Disabled),
+            "redundant" => Some(QuickFilter::Redundant),
+            "recent" => Some(QuickFilter::RecentlyChanged),
+            _ => None,
+        });
+    cx.spawn(async move |cx| {
+        let handle = match window.await {
+            Ok(h) => h,
+            Err(e) => return eprintln!("window failed: {e:#}"),
+        };
+        cx.update(|cx| {
+            let model = springtail_ui::rules::RulesModel::get(cx);
+            model.update(cx, |vm, cx| {
+                vm.set_filter(filter);
+                let id = pick.and_then(|n| vm.rows().get(n).map(|r| r.id));
+                vm.select(id);
+                cx.notify();
+            });
+        });
+        cx.background_executor().timer(Duration::from_secs(1)).await;
+        let _ = cx.update_window(handle.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+            match window.render_to_image() {
                 Ok(img) => {
                     if let Err(e) = img.save(&path) {
                         eprintln!("screenshot save failed: {e}");

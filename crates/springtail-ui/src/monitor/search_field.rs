@@ -12,6 +12,7 @@ pub enum SearchEvent {
 
 pub struct SearchField {
     text: String,
+    placeholder: SharedString,
     focus: FocusHandle,
 }
 
@@ -19,8 +20,15 @@ impl SearchField {
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
             text: String::new(),
+            placeholder: "Search  (app: host: since:1h)".into(),
             focus: cx.focus_handle(),
         }
+    }
+
+    /// The grey text shown while the field is empty.
+    pub fn with_placeholder(mut self, text: &str) -> Self {
+        self.placeholder = SharedString::from(text.to_owned());
+        self
     }
 
     pub fn text(&self) -> &str {
@@ -69,7 +77,7 @@ impl Render for SearchField {
         let p = &t.palette;
         let focused = self.focus.is_focused(window);
         let (shown, color): (SharedString, _) = if self.text.is_empty() {
-            ("Search  (app: host: since:1h)".into(), p.tertiary_label)
+            (self.placeholder.clone(), p.tertiary_label)
         } else {
             (self.text.clone().into(), p.label)
         };

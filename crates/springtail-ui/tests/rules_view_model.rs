@@ -239,3 +239,67 @@ fn r_rui_03_search_and_scope() {
     assert_eq!(vm.rows().len(), 1);
     assert_eq!(vm.rows()[0].remote, "ads.example");
 }
+
+use springtail_ui::rules::view_model::{
+    parse_ports_input, parse_process_input, parse_remote_input, port_text, process_text,
+    remote_text,
+};
+
+/// R-RUI-01: the editor's fields take what people type, and show it back the same way.
+#[rstest]
+#[case("", Remote::Any)]
+#[case("Anywhere", Remote::Any)]
+#[case("local network", Remote::LocalNetwork)]
+#[case("Example.COM", Remote::Host("example.com".into()))]
+#[case("*.example.com", Remote::Domain("example.com".into()))]
+#[case("10.0.0.1", Remote::Ip("10.0.0.1".parse().expect("addr")))]
+#[case("10.1.2.3/8", Remote::Cidr("10.0.0.0/8".parse().expect("addr")))]
+#[case("::1", Remote::Ip("::1".parse().expect("addr")))]
+fn r_rui_01_remote_input(#[case] text: &str, #[case] want: Remote) {
+    let got = parse_remote_input(text).expect("parses");
+    assert_eq!(got, want);
+    assert_eq!(
+        parse_remote_input(&remote_text(&got)).expect("round trip"),
+        got
+    );
+}
+
+#[rstest]
+#[case("any", Process::Any)]
+#[case("/usr/bin/curl", Process::Path("/usr/bin/curl".into()))]
+#[case("com.apple.Safari", Process::Signed { signing_id: "com.apple.Safari".into(), team_id: None })]
+#[case("com.tinyspeck.slackmacgap@BQR82RBBHL", Process::Signed { signing_id: "com.tinyspeck.slackmacgap".into(), team_id: Some("BQR82RBBHL".into()) })]
+#[case("group:Browsers", Process::Group("Browsers".into()))]
+fn r_rui_01_process_input(#[case] text: &str, #[case] want: Process) {
+    let got = parse_process_input(text).expect("parses");
+    assert_eq!(got, want);
+    assert_eq!(
+        parse_process_input(&process_text(&got)).expect("round trip"),
+        got
+    );
+}
+
+#[rstest]
+#[case("", Ports::Any)]
+#[case("Any port", Ports::Any)]
+#[case("443", Ports::Single(443))]
+#[case("8000-8080", Ports::Range(8000, 8080))]
+#[case("8000 – 8080", Ports::Range(8000, 8080))]
+fn r_rui_01_ports_input(#[case] text: &str, #[case] want: Ports) {
+    let got = parse_ports_input(text).expect("parses");
+    assert_eq!(got, want);
+    assert_eq!(parse_ports_input(&port_text(got)).expect("round trip"), got);
+}
+
+/// R-RUI-01: input that isn't a rule field gets a message saying what is.
+#[rstest]
+#[case::remote(parse_remote_input("not a host").err())]
+#[case::remote_empty_label(parse_remote_input("bad..name").err())]
+#[case::process(parse_process_input("has spaces in it").err())]
+#[case::ports_word(parse_ports_input("https").err())]
+#[case::ports_backwards(parse_ports_input("90-80").err())]
+#[case::ports_zero(parse_ports_input("0").err())]
+fn r_rui_01_bad_input_explains(#[case] err: Option<String>) {
+    let msg = err.expect("rejected");
+    assert!(msg.ends_with('.') && msg.len() > 20, "{msg}");
+}

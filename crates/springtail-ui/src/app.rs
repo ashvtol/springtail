@@ -65,4 +65,9 @@ pub fn install_window_actions(cx: &mut App) {
     cx.on_action(|_: &crate::menus::ShowMonitor, cx| {
         show_monitor(cx);
     });
+    cx.on_action(|_: &crate::menus::ShowRules, cx| {
+        if crate::rules::RulesModel::try_get(cx).is_some() {
+            gpui::TaskExt::detach_and_log_err(crate::rules::show_rules(cx), cx);
+        }
+    });
 }
