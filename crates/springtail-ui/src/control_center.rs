@@ -8,9 +8,14 @@ use futures::StreamExt;
 use gpui::prelude::*;
 use gpui::{
     App, AppContext, Bounds, Context, Entity, Global, IntoElement, ParentElement, Point, Render,
-    SharedString, Styled, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, px,
-    size,
+    SharedString, Styled, WeakEntity, Window, WindowBounds, WindowHandle, WindowKind,
+    WindowOptions, div, px, size,
 };
+use std::time::Duration;
+
+/// After the popover closes because focus left it, icon clicks are ignored for this long:
+/// the click on the icon is what took focus away, so it must not reopen the popover.
+const REOPEN_GUARD: Duration = Duration::from_millis(300);
 use springtail_core::snapshot::CoreSnapshot;
 use std::collections::HashMap;
 
@@ -75,14 +80,38 @@ impl LiveTraffic {
 }
 
 pub struct ControlCenterPopover {
+    owner: WeakEntity<ControlCenter>,
+    was_active: bool,
     _observe: gpui::Subscription,
+    _activation: gpui::Subscription,
 }
 
 impl ControlCenterPopover {
-    fn new(cx: &mut Context<Self>) -> Self {
+    fn new(owner: WeakEntity<ControlCenter>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // Take focus, so that clicking anywhere else is seen as focus leaving the popover.
+        cx.activate(true);
+        window.activate_window();
         Self {
+            owner,
+            was_active: window.is_window_active(),
             _observe: cx.observe_global::<LiveTraffic>(|_, cx| cx.notify()),
+            // Close like a native popover when the user clicks anywhere else.
+            _activation: cx.observe_window_activation(window, |this, window, cx| {
+                let active = window.is_window_active();
+                if this.was_active && !active {
+                    this.close(cx);
+                }
+                this.was_active = active;
+            }),
         }
+    }
+
+    fn close(&self, cx: &mut Context<Self>) {
+        let owner = self.owner.clone();
+        // Defer: the popover's own window is being updated right now.
+        cx.defer(move |cx| {
+            let _ = owner.update(cx, |center, cx| center.dismiss(cx));
+        });
     }
 }
 
@@ -227,9 +256,11 @@ impl Render for ControlCenterPopover {
                     .border_1()
                     .border_color(p.separator)
                     .cursor_pointer()
-                    .on_click(|_, window, cx| {
+                    .debug_selector(|| "control-center-open-monitor".into())
+                    .on_click(cx.listener(|this, _, window, cx| {
                         window.dispatch_action(Box::new(ShowMonitor), cx);
-                    })
+                        this.close(cx);
+                    }))
                     .child("Open Network Monitor"),
             )
     }
@@ -239,6 +270,8 @@ impl Render for ControlCenterPopover {
 pub struct ControlCenter {
     popover: Option<WindowHandle<ControlCenterPopover>>,
     opening: bool,
+    /// Set briefly after a focus-loss close; see [`REOPEN_GUARD`].
+    just_dismissed: bool,
 }
 
 impl ControlCenter {
@@ -248,6 +281,7 @@ impl ControlCenter {
         let this = cx.new(|_| Self {
             popover: None,
             opening: false,
+            just_dismissed: false,
         });
         let weak = this.downgrade();
         cx.spawn(async move |cx| {
@@ -266,8 +300,28 @@ impl ControlCenter {
         self.popover.is_some()
     }
 
+    /// Closes the popover because focus left it or an action in it ran.
+    pub fn dismiss(&mut self, cx: &mut Context<Self>) {
+        let Some(handle) = self.popover.take() else {
+            return;
+        };
+        let _ = handle.update(cx, |_, window, _| window.remove_window());
+        self.just_dismissed = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(REOPEN_GUARD).await;
+            let _ = this.update(cx, |this, _| this.just_dismissed = false);
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub fn toggle(&mut self, cx: &mut Context<Self>) {
         if self.opening {
+            return;
+        }
+        if self.just_dismissed {
+            // This click is the one that took focus away and closed the popover.
+            self.just_dismissed = false;
             return;
         }
         if let Some(handle) = self.popover.take() {
@@ -277,7 +331,10 @@ impl ControlCenter {
         }
         self.opening = true;
         let options = popover_options(cx);
-        let task = cx.open_window(options, |_, cx| cx.new(ControlCenterPopover::new));
+        let owner = cx.weak_entity();
+        let task = cx.open_window(options, move |window, cx| {
+            cx.new(|cx| ControlCenterPopover::new(owner, window, cx))
+        });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             if let Err(err) = &result {

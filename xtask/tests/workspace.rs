@@ -77,9 +77,14 @@ fn r_fnd_06_sniffnet_fork_pinned_and_tested() {
     // pinned upstream commit before building the fork.
     let upstream = repo_file("vendor/UPSTREAM.md");
     let pin = "92eeafe66747ee7e20247912891a5df01a442ddc";
-    assert!(upstream.contains(pin), "UPSTREAM.md names the pinned commit");
     assert!(
-        ci.contains(&format!("GyulyVGC/sniffnet/{pin}/resources/services/services.txt")),
+        upstream.contains(pin),
+        "UPSTREAM.md names the pinned commit"
+    );
+    assert!(
+        ci.contains(&format!(
+            "GyulyVGC/sniffnet/{pin}/resources/services/services.txt"
+        )),
         "CI must restore services.txt from the pinned commit"
     );
 }

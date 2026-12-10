@@ -46,3 +46,65 @@ fn r_fnd_04_popover_draws_content(cx: &mut TestAppContext) {
         assert!(vcx.debug_bounds(part).is_some(), "{part} drawn");
     }
 }
+
+fn open_popover(cx: &mut TestAppContext) -> (FakeStatusItem, gpui::Entity<ControlCenter>) {
+    cx.update(|cx| {
+        theme::install(&FakeSystemAppearance(Appearance::dark()), cx);
+        LiveTraffic::publish(&small(), cx);
+    });
+    let mut item = FakeStatusItem::default();
+    let center = cx.update(|cx| ControlCenter::start(&mut item, cx));
+    item.click();
+    cx.run_until_parked();
+    assert!(center.read_with(cx, |c, _| c.is_open()), "opened");
+    (item, center)
+}
+
+/// R-FND-04: like any menu bar popover, the panel closes when the user clicks elsewhere.
+#[gpui::test]
+fn r_fnd_04_popover_closes_when_focus_leaves(cx: &mut TestAppContext) {
+    let (_item, center) = open_popover(cx);
+    let window = cx.windows()[0];
+    let mut vcx = VisualTestContext::from_window(window, cx);
+    vcx.run_until_parked();
+    vcx.deactivate_window();
+    assert!(!center.read_with(cx, |c, _| c.is_open()), "closed on blur");
+}
+
+/// R-FND-04: the icon click that blurred the panel closes it; it must not reopen it.
+#[gpui::test]
+fn r_fnd_04_icon_click_after_blur_does_not_reopen(cx: &mut TestAppContext) {
+    let (item, center) = open_popover(cx);
+    let window = cx.windows()[0];
+    let mut vcx = VisualTestContext::from_window(window, cx);
+    vcx.run_until_parked();
+    vcx.deactivate_window();
+    item.click();
+    cx.run_until_parked();
+    assert!(!center.read_with(cx, |c, _| c.is_open()), "stays closed");
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    item.click();
+    cx.run_until_parked();
+    assert!(
+        center.read_with(cx, |c, _| c.is_open()),
+        "a later click opens it"
+    );
+}
+
+/// R-FND-04: "Open Network Monitor" closes the panel after showing the monitor.
+#[gpui::test]
+fn r_fnd_04_open_monitor_button_closes_popover(cx: &mut TestAppContext) {
+    let (_item, center) = open_popover(cx);
+    let window = cx.windows()[0];
+    let mut vcx = VisualTestContext::from_window(window, cx);
+    vcx.run_until_parked();
+    let button = vcx
+        .debug_bounds("control-center-open-monitor")
+        .expect("button drawn");
+    vcx.simulate_click(button.center(), gpui::Modifiers::none());
+    assert!(
+        !center.read_with(cx, |c, _| c.is_open()),
+        "closed after action"
+    );
+}
