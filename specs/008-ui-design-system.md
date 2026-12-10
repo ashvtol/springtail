@@ -1,6 +1,8 @@
 # 008 · UI design system: Little Snitch-like layout, native macOS feel
 
-Status: Draft · Cross-cutting (set up in S0, used from S2 on) · Size about 1 week to set up, then ongoing
+Status: Approved (10 Dec 2026) · Cross-cutting (set up in S0, used from S2 on) · Size about 1 week to set up, then ongoing
+
+_Scope change (10 Dec 2026): the parts that need the firewall (S4) or the Rules window (S5) moved to [008b-ui-firewall-behaviours](008b-ui-firewall-behaviours.md): confirmation sheets (R-UI-10), alert keyboard answers (R-UI-12), system notifications (R-UI-13) and the rule items in table context menus (R-UI-17). Everything left here applies to the windows that exist now: the monitor, the history and map panels, and the Control Center._
 
 ## Context
 Ashish's direction (10 Dec 2026): **"make the UI comparable to Little Snitch, with default macOS design principles where needed."**
@@ -32,12 +34,9 @@ What "comparable" means here: the same information architecture and interactions
 
 **Native behaviour**
 - **R-UI-07** The app SHALL have a full standard menu bar (Springtail, File, Edit, View, Window, Help) with standard shortcuts: ⌘, settings, ⌘F search, ⌘N new rule, ⌫ delete, ⌘Z/⇧⌘Z undo/redo, ⌘W close, ⌘1/⌘2 switch Monitor/Rules, ⌥⌘I inspector, ⌥⌘S sidebar.
-- **R-UI-08** Tables SHALL support click-to-sort column headers, multiple selection (⌘/⇧-click), right-click context menus (Allow, Deny, Create Rule…, Copy, Reveal in Finder, Show in Rules) and type-to-select.
+- **R-UI-08** Tables SHALL support click-to-sort column headers, multiple selection (⌘/⇧-click), right-click context menus (Copy, Reveal in Finder; the rule items are R-UI-17 in 008b) and type-to-select.
 - **R-UI-09** Every action SHALL be reachable with the keyboard; focus rings SHALL be visible; Tab moves between panes.
-- **R-UI-10** Destructive actions (delete rules, remove profile) SHALL ask for confirmation with a sheet attached to the window, with the destructive button styled red and not default.
-- **R-UI-11** Window size, split positions, column widths, sort order and sidebar selection SHALL be restored on relaunch.
-- **R-UI-12** Alerts SHALL support keyboard answers: Return = Allow (default), ⌘D or Esc = Deny, ⌘→/⌘← = next/previous waiting alert.
-- **R-UI-13** System notifications (deny summaries, blocklist update failures) SHALL use the macOS notification centre (`UNUserNotificationCenter`) and respect Focus modes.
+- **R-UI-11** Window size and position, sidebar selection, sort order, and which panels are shown (inspector, history, map) SHALL be restored on relaunch; so SHALL split positions and column widths wherever the user can change them.
 - **R-UI-14** Empty states SHALL explain what's missing and offer the next step (e.g. "No rules yet. Connections you allow or deny will create rules here.").
 
 **Accessibility**
@@ -73,12 +72,10 @@ What "comparable" means here: the same information architecture and interactions
 | R-UI-01, 02 | `r_ui_02_palette_follows_system` with a fake `SystemAppearance` (accent + dark/light); `r_ui_01_views_use_typography_tokens` (lint test that scans `views/` for raw font sizes or hex colours) |
 | R-UI-03, 05, 06 | Manual HIG checklist + screenshots; `r_ui_05_symbol_loader_caches` unit test |
 | R-UI-04 | `r_ui_04_reduce_motion_disables_animation`, `r_ui_04_reduce_transparency_solid` with fake accessibility settings |
-| R-UI-07, 12 | `#[gpui::test] r_ui_07_shortcuts_dispatch_actions`, `r_ui_12_alert_keyboard_answers` (simulated keystrokes) |
+| R-UI-07 | `#[gpui::test] r_ui_07_shortcuts_dispatch_actions` (simulated keystrokes) |
 | R-UI-08 | `r_ui_08_sort_and_multiselect` (view model) + gpui context-menu test |
 | R-UI-09 | `r_ui_09_tab_cycles_panes` gpui test |
-| R-UI-10 | `r_ui_10_delete_requires_confirmation` |
 | R-UI-11 | `r_ui_11_layout_state_roundtrip` (serde of saved layout) |
-| R-UI-13 | `r_ui_13_notifier_trait_called` with fake `Notifier` |
 | R-UI-14 | `insta` snapshot of empty-state strings `r_ui_14_empty_states` |
 | R-UI-15 | Manual VoiceOver pass per milestone; `r_ui_15_controls_have_labels` once the GPUI a11y API is confirmed |
 | R-UI-16 | `r_ui_16_palette_contrast_aa` computes contrast ratios of token pairs |
@@ -91,9 +88,7 @@ What "comparable" means here: the same information architecture and interactions
 - S0-T12 App menu bar + shortcut map (R-UI-07)
 - S2-T8 Table behaviours: sort, multi-select, context menus, type-to-select (R-UI-08, 09)
 - S2-T9 Layout persistence (R-UI-11)
-- S4-T12 Alert panel window type + keyboard answers (R-UI-12)
-- S5-T11 Confirmation sheets + empty states (R-UI-10, 14)
-- S6-T9 System notifications (R-UI-13)
+- S5-T11 Empty states (R-UI-14); confirmation sheets moved to 008b
 
 ## 7. Spike findings (S0-T8, S0-T9, 10 Dec 2026)
 
