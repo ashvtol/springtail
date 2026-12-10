@@ -13,7 +13,7 @@ pub use appearance::{Appearance, FakeSystemAppearance, SystemAppearance};
 pub use appearance::MacSystemAppearance;
 pub use color::Color;
 pub use palette::Palette;
-pub use tokens::{Radius, RowHeight, Spacing, Typography};
+pub use tokens::{Radius, RowHeight, SYSTEM_FONT, Spacing, Typography};
 
 /// Everything a view needs to style itself. Stored as a GPUI global.
 #[derive(Debug, Clone, PartialEq)]

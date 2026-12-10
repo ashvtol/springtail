@@ -6,6 +6,14 @@ use springtail_ui::control_center::ControlCenter;
 
 fn main() {
     application().run(|cx: &mut App| {
+        #[cfg(target_os = "macos")]
+        springtail_ui::theme::install(&springtail_ui::theme::MacSystemAppearance, cx);
+        #[cfg(not(target_os = "macos"))]
+        springtail_ui::theme::install(
+            &springtail_ui::theme::FakeSystemAppearance(springtail_ui::theme::Appearance::light()),
+            cx,
+        );
+        springtail_ui::menus::install(cx);
         open_main_window(cx).detach_and_log_err(cx);
         #[cfg(target_os = "macos")]
         if let Some(mtm) = objc2::MainThreadMarker::new() {
