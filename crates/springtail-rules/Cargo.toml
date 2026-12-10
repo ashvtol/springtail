@@ -14,6 +14,7 @@ ipnet = { version = "2", features = ["serde"] }
 arc-swap = "1"
 
 [dev-dependencies]
+tempfile.workspace = true
 rstest.workspace = true
 proptest.workspace = true
 insta.workspace = true

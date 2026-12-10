@@ -5,6 +5,7 @@ pub mod analysis;
 pub mod bench_support;
 pub mod compiled;
 pub mod engine;
+pub mod library;
 pub mod lsrules;
 pub mod matcher;
 pub mod model;
