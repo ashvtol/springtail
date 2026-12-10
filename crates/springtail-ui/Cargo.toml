@@ -17,8 +17,8 @@ log.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSString", "NSThread", "NSGeometry"] }
-objc2-app-kit = { version = "0.3", features = ["NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSResponder", "NSImage", "NSCell", "NSButtonCell", "NSActionCell", "NSWindow", "NSGraphics", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", features = ["NSString", "NSThread", "NSGeometry", "NSArray"] }
+objc2-app-kit = { version = "0.3", features = ["NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSView", "NSResponder", "NSImage", "NSCell", "NSButtonCell", "NSActionCell", "NSWindow", "NSGraphics", "NSColor", "NSColorSpace", "NSAppearance", "NSWorkspace", "objc2-core-foundation"] }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

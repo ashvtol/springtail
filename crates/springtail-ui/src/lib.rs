@@ -4,5 +4,6 @@
 //! system appearance, SF Symbols) sits behind traits so it can be faked in tests.
 
 pub mod app;
+pub mod theme;
 pub mod control_center;
 pub mod status_item;
