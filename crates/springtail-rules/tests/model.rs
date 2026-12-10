@@ -82,3 +82,13 @@ proptest! {
         prop_assert_eq!(back, set);
     }
 }
+
+proptest! {
+    /// R-RULES-01: every rule field survives the short text form (used by the CLI and tests).
+    #[test]
+    fn r_rules_01_text_form_roundtrip(rule in common::arb_rule(5)) {
+        let rule = Rule { note: None, ..rule };
+        let text = springtail_rules::text::format_rule(&rule);
+        prop_assert_eq!(springtail_rules::text::parse_rule(&text).expect(&text), rule);
+    }
+}

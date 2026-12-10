@@ -5137,6 +5137,10 @@ dependencies = [
 [[package]]
 name = "springtail-cli"
 version = "0.1.0"
+dependencies = [
+ "springtail-core",
+ "springtail-rules",
+]
 
 [[package]]
 name = "springtail-core"

@@ -1,0 +1,9 @@
+{
+  "rules": [
+    {"id": 1, "action": "allow", "process": {"path": "/usr/bin/curl"}, "direction": "out",
+     "remote": "any", "ports": "any", "protocol": "any", "enabled": true, "lifetime": "forever"},
+    {"id": 2, "action": "deny", "process": {"path": "/usr/bin/curl"}, "direction": "out",
+     "remote": {"domain": "example.com"}, "ports": {"single": 443}, "protocol": "any",
+     "enabled": true, "lifetime": "forever"}
+  ]
+}

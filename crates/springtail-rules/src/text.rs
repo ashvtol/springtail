@@ -183,3 +183,61 @@ pub fn parse_flow(text: &str) -> Result<Flow, TextError> {
         protocol,
     })
 }
+
+/// The inverse of [`parse_rule`] (notes are not part of the text form).
+pub fn format_rule(rule: &Rule) -> String {
+    let action = match rule.action {
+        Action::Allow => "allow",
+        Action::Deny => "deny",
+    };
+    let app = match &rule.process {
+        Process::Any => "any".to_owned(),
+        Process::Path(p) => p.clone(),
+        Process::Signed {
+            signing_id,
+            team_id: Some(t),
+        } => format!("signed:{signing_id}@{t}"),
+        Process::Signed {
+            signing_id,
+            team_id: None,
+        } => format!("signed:{signing_id}"),
+        Process::Group(g) => format!("group:{g}"),
+    };
+    let remote = match &rule.remote {
+        Remote::Any => "any".to_owned(),
+        Remote::LocalNetwork => "local".to_owned(),
+        Remote::Host(h) => format!("host:{h}"),
+        Remote::Domain(d) => format!("domain:{d}"),
+        Remote::Ip(ip) => format!("ip:{ip}"),
+        Remote::Cidr(net) => format!("cidr:{net}"),
+    };
+    let port = match rule.ports {
+        Ports::Any => "any".to_owned(),
+        Ports::Single(p) => p.to_string(),
+        Ports::Range(a, b) => format!("{a}-{b}"),
+    };
+    let proto = match rule.protocol {
+        Protocol::Any => "any",
+        Protocol::Tcp => "tcp",
+        Protocol::Udp => "udp",
+        Protocol::Icmp => "icmp",
+    };
+    let dir = match rule.direction {
+        Direction::Out => "out",
+        Direction::In => "in",
+        Direction::Both => "both",
+    };
+    let mut s = format!(
+        "{} {action} app={app} remote={remote} port={port} proto={proto} dir={dir}",
+        rule.id.0
+    );
+    match rule.lifetime {
+        Lifetime::Forever => {}
+        Lifetime::UntilAppQuits => s.push_str(" until=quit"),
+        Lifetime::Until(t) => s.push_str(&format!(" until={}", t.0)),
+    }
+    if !rule.enabled {
+        s.push_str(" disabled");
+    }
+    s
+}

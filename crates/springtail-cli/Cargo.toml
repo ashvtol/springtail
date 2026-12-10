@@ -8,7 +8,12 @@ license.workspace = true
 name = "springtail"
 path = "src/main.rs"
 
+[lib]
+path = "src/lib.rs"
+
 [dependencies]
+springtail-core.workspace = true
+springtail-rules.workspace = true
 
 [lints]
 workspace = true

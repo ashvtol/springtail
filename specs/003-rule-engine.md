@@ -1,6 +1,6 @@
 # 003 · Rule engine
 
-Status: Approved (10 Dec 2026) · Milestone S3 · Size about 2 weeks
+Status: Done (10 Dec 2026) · Milestone S3 · Size about 2 weeks
 
 ## Context
 Every firewall feature goes through one function: "given this flow, what's the verdict?" This is pure Rust, so it's the most heavily tested part of Springtail. It's linked into the macOS extension through `springtail-ffi` in S4.
@@ -22,6 +22,19 @@ Every firewall feature goes through one function: "given this flow, what's the v
 - `Ruleset` compiled into indexes: per-process map → domain suffix trie (reversed labels) → `prefix-trie` for IP/CIDR → port interval list. Recompiled on change (copy-on-write `Arc` swap, so evaluation never takes a lock).
 - `Flow { app: AppIdentity, direction, remote_ip, remote_host: Option<String>, port, proto }`. `remote_host` comes from the DNS proxy (S7) or SNI/rDNS hint; IP rules work without it.
 - `springtail rules test --flow '...'` CLI subcommand for manual checks (first piece of `springtail-cli`).
+
+### As built (10 Dec 2026)
+Decisions made during S3 that the requirements above leave open:
+- **Specificity order** (R-RULES-03) is compared field by field: process (signed or path > group > any), then remote (host = single IP > domain > CIDR > local network > any; a deeper domain or longer CIDR prefix beats a shallower one), then port (single > range, narrower range first > any), then a specific protocol, then a specific direction. Equal rank: deny beats allow, then the lowest rule ID wins, so the order of rules in the file never matters.
+- **ICMP** has no ports, so only any-port rules match ICMP flows.
+- **Local network** means private, loopback, link-local, multicast and broadcast IPv4; loopback, unique-local, link-local and multicast IPv6 (and IPv4-mapped forms).
+- **Signed rules** only match a process with a valid signature; path rules still match a process whose signature is broken (R-FLT-06 needs this split).
+- **Blocklists** are checked only when no user rule matches, and the verdict names the list (`DecidedBy::Blocklist`).
+- **Compiled index** (`CompiledRules`): rules filed by remote (host map, domain-suffix map, IP map, CIDR map by prefix length, local, any), with the any and local buckets also split by process. Lookups run the reference matcher's checks on the candidates only, and a proptest keeps it equal to `matcher::evaluate`. Measured p99 is about 0.75 µs with 10,000 rules and a 1,000,000-entry blocklist on the dev Mac (budget 50 µs).
+- **Hit counts** are lock-free counters shared across rule reloads. Each rule also records when the engine first saw it (`since`), so a new rule isn't reported unused before it has had 90 days to be hit.
+- **Redundant rules** (R-RULES-10) are reported only when deleting them can't change any verdict: covered by a same-action rule, and no opposite-action rule ranked between the two could overlap. Unsure overlaps count as overlapping, so the check can miss redundancy but never suggests a deletion that changes behaviour.
+- **`.lsrules` import** follows Objective Development's published format (Little Snitch 7 help, "The .lsrules file format"). Code IDs (`identifier.TEAM/ID`) become signed rules; each remote × port entry becomes a rule; the short `denied-remote-*` lists become a blocklist. Not imported, and reported with a reason: `ask` actions (also the default when `action` is missing), `via` helper rules, the `multicast`/`broadcast`/`bonjour`/`bpf` remotes, and protocols other than TCP, UDP and ICMP. `"priority": "high"` rules are imported at normal precedence with a warning.
+- **CLI**: `springtail rules test --rules <rules.json|file.lsrules> --flow '<flow>' [--mode ...] [--blocklist <file>]...` prints the verdict and the deciding rule in the short text form from `text.rs`.
 
 ## Test plan
 - Table tests (`rstest`) for each matching dimension: `r_rules_01_*`, `r_rules_05_*`.

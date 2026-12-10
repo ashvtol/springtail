@@ -1,5 +1,12 @@
-//! `springtail` command line tool (filled in by S3/S7).
+//! `springtail` command line tool.
 
 fn main() {
-    println!("springtail {}", env!("CARGO_PKG_VERSION"));
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match springtail_cli::run(&args) {
+        Ok(line) => println!("{line}"),
+        Err(springtail_cli::UsageError(msg)) => {
+            eprintln!("springtail: {msg}\n\n{}", springtail_cli::USAGE);
+            std::process::exit(2);
+        }
+    }
 }
