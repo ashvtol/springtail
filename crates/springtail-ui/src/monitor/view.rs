@@ -4,8 +4,11 @@
 use super::favourites::FavouritesFile;
 use super::inspector::{format_bytes, format_rate};
 use super::search_field::{SearchEvent, SearchField};
-use super::view_model::{MonitorViewModel, Row, RowKind, SidebarItem};
-use crate::menus::{Find, ToggleHistory, ToggleInspector, ToggleMap, ToggleSidebar};
+use super::view_model::{MonitorViewModel, NodeId, Row, RowKind, SidebarItem, SortColumn};
+use crate::desktop::{self, MenuEntry};
+use crate::menus::{
+    Copy, Find, SelectAll, ToggleHistory, ToggleInspector, ToggleMap, ToggleSidebar,
+};
 use crate::monitor::history_view::{HistoryFeed, HistoryPanel};
 use crate::monitor::map::{LatLon, MapModel, World, system_home};
 use crate::theme::{self, SYSTEM_FONT, SystemAppearance, Theme, theme};
@@ -70,6 +73,8 @@ pub struct MonitorWindow {
     show_map: bool,
     /// The user's approximate location, looked up when the map first opens.
     home: Option<Option<LatLon>>,
+    /// Letters typed into the list for type-to-select, and when the last one came.
+    typed: (String, std::time::Instant),
     _subscriptions: Vec<gpui::Subscription>,
 }
 
@@ -124,6 +129,7 @@ impl MonitorWindow {
         let saved = SavedLayout::current(cx);
         let mut vm = MonitorViewModel::new(favourites);
         vm.select_sidebar(saved.sidebar);
+        vm.set_sort(saved.sort);
         let history_feed = feed.history;
         let history = saved.show_history.then(|| {
             let feed = history_feed.clone();
@@ -144,6 +150,7 @@ impl MonitorWindow {
             history,
             show_map: saved.show_map,
             home: saved.show_map.then(system_home),
+            typed: (String::new(), std::time::Instant::now()),
             _subscriptions: subs,
         }
     }
@@ -208,7 +215,9 @@ impl MonitorWindow {
         let (sidebar, show_sidebar, show_inspector) =
             (self.vm.sidebar(), self.show_sidebar, self.show_inspector);
         let (show_history, show_map) = (self.history.is_some(), self.show_map);
+        let sort = self.vm.sort();
         SavedLayout::update(cx, |l| {
+            l.sort = sort;
             l.sidebar = sidebar;
             l.show_sidebar = show_sidebar;
             l.show_inspector = show_inspector;
@@ -284,6 +293,91 @@ impl MonitorWindow {
             self.vm.toggle_expanded(row.id);
             cx.notify();
         }
+    }
+
+    /// R-UI-08: a header click sorts by that column (again: the other way round).
+    pub fn sort_by_column(&mut self, column: SortColumn, cx: &mut Context<Self>) {
+        self.vm.sort_by_column(column);
+        self.save_layout(cx);
+        self.reveal_selection();
+        cx.notify();
+    }
+
+    fn copy_selection(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        let text = self.vm.selection_text();
+        if !text.is_empty() {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        }
+    }
+
+    fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
+        self.vm.select_all();
+        cx.notify();
+    }
+
+    fn reveal_in_finder(&mut self, cx: &mut Context<Self>) {
+        let mut bundles: Vec<std::path::PathBuf> = Vec::new();
+        for p in self.vm.selection_app_paths() {
+            let b = desktop::app_bundle(&p);
+            if !bundles.contains(&b) {
+                bundles.push(b);
+            }
+        }
+        if !bundles.is_empty() {
+            desktop::shell(cx).reveal(&bundles);
+        }
+    }
+
+    /// R-UI-08: right-click. The row under the pointer joins the selection unless it's
+    /// already in it, then a native menu acts on the whole selection.
+    fn open_context_menu(&mut self, id: NodeId, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.vm.is_selected(id) {
+            self.vm.select(Some(id));
+        }
+        self.list_focus.focus(window, cx);
+        cx.notify();
+        let entries = vec![
+            MenuEntry::new("Copy", true),
+            MenuEntry::new(
+                "Reveal in Finder",
+                !self.vm.selection_app_paths().is_empty(),
+            ),
+        ];
+        let shell = desktop::shell(cx);
+        // The menu runs its own event loop, so show it after this update has finished.
+        cx.spawn_in(window, async move |this, cx| {
+            let pick = shell.pop_up_menu(&entries);
+            this.update_in(cx, |this, window, cx| match pick {
+                Some(0) => this.copy_selection(&Copy, window, cx),
+                Some(1) => this.reveal_in_finder(cx),
+                _ => {}
+            })
+        })
+        .detach();
+    }
+
+    /// R-UI-08: letters typed within a second of each other pick the row they begin.
+    fn type_to_select(&mut self, ev: &gpui::KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let k = &ev.keystroke;
+        if k.modifiers.control || k.modifiers.platform || k.modifiers.alt || k.modifiers.function {
+            return;
+        }
+        let Some(ch) = k.key_char.as_deref().filter(|c| {
+            c.chars().count() == 1 && c.chars().all(|c| !c.is_control() && !c.is_whitespace())
+        }) else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        if now.duration_since(self.typed.1) > Duration::from_secs(1) {
+            self.typed.0.clear();
+        }
+        self.typed.0.push_str(ch);
+        self.typed.1 = now;
+        if self.vm.type_select(&self.typed.0) {
+            self.reveal_selection();
+            cx.notify();
+        }
+        cx.stop_propagation();
     }
 
     fn toggle_favourite(&mut self, _: &ToggleFavourite, _: &mut Window, cx: &mut Context<Self>) {
@@ -471,6 +565,25 @@ impl MonitorWindow {
     fn render_list(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let p = t.palette.clone();
         let count = self.vm.rows().len();
+        let sort = self.vm.sort();
+        let header_cell = |column: SortColumn, title: &'static str, selector: &'static str| {
+            let arrow = match (sort.column == column, sort.ascending) {
+                (false, _) => "",
+                (true, true) => " ▲",
+                (true, false) => " ▼",
+            };
+            div()
+                .id(selector)
+                .debug_selector(move || selector.into())
+                .role(Role::Button)
+                .aria_label(SharedString::from(format!("Sort by {title}")))
+                .flex()
+                .h_full()
+                .items_center()
+                .when(sort.column == column, |d| d.text_color(p.label))
+                .on_click(cx.listener(move |this, _, _, cx| this.sort_by_column(column, cx)))
+                .child(SharedString::from(format!("{title}{arrow}")))
+        };
         let header = div()
             .h(px(t.row_height.table))
             .flex_none()
@@ -481,23 +594,36 @@ impl MonitorWindow {
             .border_color(p.separator)
             .text_size(px(t.typography.caption))
             .text_color(p.secondary_label)
-            .child(div().flex_1().child("Name"))
+            .child(div().flex_1().h_full().flex().child(header_cell(
+                SortColumn::Name,
+                "Name",
+                "header-name",
+            )))
             .child(
                 div()
-                    .debug_selector(|| "header-bytes-in".into())
                     .w(px(BYTES_COLUMN))
+                    .h_full()
                     .flex_none()
                     .flex()
                     .justify_end()
-                    .child("Data In"),
+                    .child(header_cell(
+                        SortColumn::DataIn,
+                        "Data In",
+                        "header-bytes-in",
+                    )),
             )
             .child(
                 div()
                     .w(px(BYTES_COLUMN))
+                    .h_full()
                     .flex_none()
                     .flex()
                     .justify_end()
-                    .child("Data Out"),
+                    .child(header_cell(
+                        SortColumn::DataOut,
+                        "Data Out",
+                        "header-bytes-out",
+                    )),
             );
         let body = if count == 0 {
             self.render_empty(t).into_any_element()
@@ -508,11 +634,11 @@ impl MonitorWindow {
                 cx.processor(
                     move |this: &mut Self, range: std::ops::Range<usize>, _window, cx| {
                         let t = theme(cx).clone();
-                        let selected = this.vm.selected_index();
                         let mut items = Vec::with_capacity(range.len());
                         for ix in range {
                             let row = this.vm.rows()[ix].clone();
-                            items.push(this.render_row(ix, &row, selected == Some(ix), &t, cx));
+                            let selected = this.vm.is_selected(row.id);
+                            items.push(this.render_row(ix, &row, selected, &t, cx));
                         }
                         items
                     },
@@ -538,6 +664,9 @@ impl MonitorWindow {
                 cx.listener(|this, _: &CollapseRow, _, cx| this.set_selected_expanded(false, cx)),
             )
             .on_action(cx.listener(Self::toggle_favourite))
+            .on_action(cx.listener(Self::copy_selection))
+            .on_action(cx.listener(Self::select_all))
+            .on_key_down(cx.listener(Self::type_to_select))
             .flex_1()
             .min_w(px(320.))
             .h_full()
@@ -593,8 +722,20 @@ impl MonitorWindow {
             .text_color(fg)
             .when(ix % 2 == 1 && !selected, |d| d.bg(p.alternate_row))
             .when(selected, |d| d.bg(p.selected_content_background))
+            .on_mouse_down(
+                gpui::MouseButton::Right,
+                cx.listener(move |this, _, window, cx| this.open_context_menu(id, window, cx)),
+            )
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, window, cx| {
-                this.vm.select(Some(id));
+                // R-UI-08: ⌘-click adds or removes, ⇧-click selects a range.
+                let m = ev.modifiers();
+                if m.platform {
+                    this.vm.toggle_in_selection(id);
+                } else if m.shift {
+                    this.vm.extend_selection_to(id);
+                } else {
+                    this.vm.select(Some(id));
+                }
                 if ev.click_count() == 2 && expandable {
                     this.vm.toggle_expanded(id);
                 }

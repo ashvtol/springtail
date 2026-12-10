@@ -1,6 +1,6 @@
 //! The monitor window's layout, restored on relaunch (R-UI-11).
 
-use crate::monitor::view_model::SidebarItem;
+use crate::monitor::view_model::{SidebarItem, Sort};
 use gpui::{App, Bounds, Global, Pixels, Size, point, px, size};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -35,6 +35,7 @@ pub struct MonitorLayout {
     pub show_inspector: bool,
     pub show_history: bool,
     pub show_map: bool,
+    pub sort: Sort,
 }
 
 impl Default for MonitorLayout {
@@ -46,6 +47,7 @@ impl Default for MonitorLayout {
             show_inspector: true,
             show_history: false,
             show_map: false,
+            sort: Sort::default(),
         }
     }
 }

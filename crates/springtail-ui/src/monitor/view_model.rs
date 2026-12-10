@@ -3,13 +3,36 @@
 
 use super::chart::TrafficSeries;
 use super::favourites::{Favourite, Favourites};
-use super::inspector::Inspector;
+use super::inspector::{Inspector, format_bytes};
 use super::search::Query;
 use springtail_core::model::{AppIdentity, Timestamp, Traffic};
 use springtail_core::snapshot::{ConnectionInfo, CoreSnapshot};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashSet};
 use std::hash::{Hash, Hasher};
+
+/// List columns that can be sorted by (R-UI-08).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum SortColumn {
+    Name,
+    DataIn,
+    DataOut,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Sort {
+    pub column: SortColumn,
+    pub ascending: bool,
+}
+
+impl Default for Sort {
+    fn default() -> Self {
+        Self {
+            column: SortColumn::Name,
+            ascending: true,
+        }
+    }
+}
 
 /// Source-list sidebar entries (R-MON-01).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -131,7 +154,13 @@ pub struct MonitorViewModel {
     now: Timestamp,
     expanded: HashSet<NodeId>,
     expand_all: bool,
+    /// The row the inspector shows: the last one clicked.
     selected: Option<NodeId>,
+    /// Every selected row, in the order they were added (R-UI-08).
+    selection: Vec<NodeId>,
+    /// Where a ⇧-click range starts.
+    anchor: Option<NodeId>,
+    sort: Sort,
     favourites: Favourites,
     chart: TrafficSeries,
     tree: Vec<Node>,
@@ -249,6 +278,9 @@ impl MonitorViewModel {
             expanded: HashSet::new(),
             expand_all: false,
             selected: None,
+            selection: Vec::new(),
+            anchor: None,
+            sort: Sort::default(),
             favourites,
             chart: TrafficSeries::default(),
             tree: Vec::new(),
@@ -312,12 +344,132 @@ impl MonitorViewModel {
         self.flatten();
     }
 
+    /// Selects just this row (a plain click), or nothing.
     pub fn select(&mut self, id: Option<NodeId>) {
         self.selected = id;
+        self.anchor = id;
+        self.selection = id.into_iter().collect();
     }
 
     pub fn select_index(&mut self, ix: usize) {
-        self.selected = self.rows.get(ix).map(|r| r.id);
+        self.select(self.rows.get(ix).map(|r| r.id));
+    }
+
+    /// ⌘A: every visible row.
+    pub fn select_all(&mut self) {
+        self.selection = self.rows.iter().map(|r| r.id).collect();
+        if self.selected.is_none() {
+            self.selected = self.selection.first().copied();
+        }
+    }
+
+    /// ⌘-click: adds the row to the selection, or takes it out (R-UI-08).
+    pub fn toggle_in_selection(&mut self, id: NodeId) {
+        if let Some(i) = self.selection.iter().position(|s| *s == id) {
+            self.selection.remove(i);
+            if self.selected == Some(id) {
+                self.selected = self.selection.last().copied();
+            }
+        } else {
+            self.selection.push(id);
+            self.selected = Some(id);
+        }
+        self.anchor = Some(id);
+    }
+
+    /// ⇧-click: selects every visible row from the last clicked one to `id` (R-UI-08).
+    pub fn extend_selection_to(&mut self, id: NodeId) {
+        let pos = |x: NodeId| self.rows.iter().position(|r| r.id == x);
+        let (Some(to), Some(from)) = (pos(id), self.anchor.and_then(pos)) else {
+            return self.select(Some(id));
+        };
+        let (lo, hi) = (from.min(to), from.max(to));
+        self.selection = self.rows[lo..=hi].iter().map(|r| r.id).collect();
+        self.selected = Some(id);
+    }
+
+    pub fn is_selected(&self, id: NodeId) -> bool {
+        self.selection.contains(&id)
+    }
+
+    /// Selected rows that are still in the list, in list order.
+    pub fn selection(&self) -> Vec<NodeId> {
+        self.rows
+            .iter()
+            .map(|r| r.id)
+            .filter(|id| self.selection.contains(id))
+            .collect()
+    }
+
+    pub fn sort(&self) -> Sort {
+        self.sort
+    }
+
+    pub fn set_sort(&mut self, sort: Sort) {
+        self.sort = sort;
+        self.rebuild();
+    }
+
+    /// A header click: the same column reverses; a new one starts A–Z for names and
+    /// biggest first for traffic (R-UI-08).
+    pub fn sort_by_column(&mut self, column: SortColumn) {
+        let sort = if self.sort.column == column {
+            Sort {
+                column,
+                ascending: !self.sort.ascending,
+            }
+        } else {
+            Sort {
+                column,
+                ascending: column == SortColumn::Name,
+            }
+        };
+        self.set_sort(sort);
+    }
+
+    /// Type-to-select: selects the first visible row whose name starts with `prefix`.
+    pub fn type_select(&mut self, prefix: &str) -> bool {
+        let prefix = prefix.to_lowercase();
+        let hit = self
+            .rows
+            .iter()
+            .find(|r| r.label.to_lowercase().starts_with(&prefix))
+            .map(|r| r.id);
+        if hit.is_some() {
+            self.select(hit);
+        }
+        hit.is_some()
+    }
+
+    /// Copy: one line per selected row, `name, detail, in, out`, tab-separated.
+    pub fn selection_text(&self) -> String {
+        self.rows
+            .iter()
+            .filter(|r| self.selection.contains(&r.id))
+            .map(|r| {
+                format!(
+                    "{}\t{}\t{}\t{}",
+                    r.label,
+                    r.detail,
+                    format_bytes(r.traffic.bytes_in),
+                    format_bytes(r.traffic.bytes_out)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// Reveal in Finder: each app under the selected rows, once, in list order.
+    pub fn selection_app_paths(&self) -> Vec<std::path::PathBuf> {
+        let mut out: Vec<std::path::PathBuf> = Vec::new();
+        for c in self.selected_connections().unwrap_or_default() {
+            if let Some(app) = &c.app
+                && !out.contains(&app.path)
+            {
+                out.push(app.path.clone());
+            }
+        }
+        out
     }
 
     /// Moves the selection up or down by `delta` rows (keyboard navigation).
@@ -388,11 +540,26 @@ impl MonitorViewModel {
         out
     }
 
-    /// Connections under the selected row, or `None` when nothing is selected.
+    /// Connections under the selected rows, or `None` when nothing is selected.
     pub fn selected_connections(&self) -> Option<Vec<&ConnectionInfo>> {
-        let node = find(&self.tree, self.selected?)?;
-        let mut out = Vec::new();
-        self.collect_leaves(node, &mut out);
+        let ids = self.selection();
+        let ids = if ids.is_empty() {
+            self.selected.into_iter().collect()
+        } else {
+            ids
+        };
+        let mut out: Vec<&ConnectionInfo> = Vec::new();
+        for id in &ids {
+            if let Some(node) = find(&self.tree, *id) {
+                self.collect_leaves(node, &mut out);
+            }
+        }
+        if ids.is_empty() {
+            return None;
+        }
+        // A row and its parent can both be selected: count each connection once.
+        let mut seen = HashSet::new();
+        out.retain(|c| seen.insert(c.key));
         Some(out)
     }
 
@@ -473,7 +640,7 @@ impl MonitorViewModel {
                     }
                 })
                 .collect();
-            leaves.sort_by(|a, b| a.label.cmp(&b.label).then(a.id.cmp(&b.id)));
+            sort_nodes(&mut leaves, self.sort);
             return leaves;
         };
         let mut groups: BTreeMap<String, (String, Option<Favourite>, Vec<usize>)> = BTreeMap::new();
@@ -520,12 +687,7 @@ impl MonitorViewModel {
                 }
             })
             .collect();
-        nodes.sort_by(|a, b| {
-            a.label
-                .to_lowercase()
-                .cmp(&b.label.to_lowercase())
-                .then(a.id.cmp(&b.id))
-        });
+        sort_nodes(&mut nodes, self.sort);
         nodes
     }
 
@@ -541,6 +703,24 @@ impl MonitorViewModel {
         );
         self.rows = rows;
     }
+}
+
+/// Orders one level of the tree by the chosen column; ties fall back to name, then id.
+fn sort_nodes(nodes: &mut [Node], sort: Sort) {
+    nodes.sort_by(|a, b| {
+        let by_name = a
+            .label
+            .to_lowercase()
+            .cmp(&b.label.to_lowercase())
+            .then(a.id.cmp(&b.id));
+        let primary = match sort.column {
+            SortColumn::Name => std::cmp::Ordering::Equal,
+            SortColumn::DataIn => a.traffic.bytes_in.cmp(&b.traffic.bytes_in),
+            SortColumn::DataOut => a.traffic.bytes_out.cmp(&b.traffic.bytes_out),
+        };
+        let ord = primary.then(by_name);
+        if sort.ascending { ord } else { ord.reverse() }
+    });
 }
 
 fn flatten_into(

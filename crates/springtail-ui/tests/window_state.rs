@@ -30,6 +30,10 @@ fn r_ui_11_layout_state_roundtrip() {
         show_inspector: false,
         show_history: true,
         show_map: true,
+        sort: springtail_ui::monitor::view_model::Sort {
+            column: springtail_ui::monitor::view_model::SortColumn::DataOut,
+            ascending: false,
+        },
     };
     file.save(&state).expect("save");
     assert_eq!(file.load(), state);

@@ -90,7 +90,8 @@ fn main() {
 /// Dev hook (`--features dev-screenshot`): `SPRINGTAIL_SCREENSHOT=/path.png` lets the feed run,
 /// expands the tree, selects a connection, renders the window to a PNG and quits.
 /// `SPRINGTAIL_SCREENSHOT_PANELS=history,map` opens those panels first;
-/// `SPRINGTAIL_SCREENSHOT_SELECT=<row label>` selects that row instead of the fourth;
+/// `SPRINGTAIL_SCREENSHOT_SELECT=<row label>[|<row label>…]` selects those rows instead of
+/// the fourth; `SPRINGTAIL_SCREENSHOT_SORT=in|out|name` clicks that header;
 /// `SPRINGTAIL_SCREENSHOT_QUERY=<text>` types that into search first.
 #[cfg(feature = "dev-screenshot")]
 fn dev_screenshot(
@@ -114,13 +115,30 @@ fn dev_screenshot(
             if let Some(q) = &query {
                 view.set_search_text(q, cx);
             }
+            if let Ok(col) = std::env::var("SPRINGTAIL_SCREENSHOT_SORT") {
+                use springtail_ui::monitor::view_model::SortColumn;
+                let col = match col.as_str() {
+                    "in" => SortColumn::DataIn,
+                    "out" => SortColumn::DataOut,
+                    _ => SortColumn::Name,
+                };
+                view.sort_by_column(col, cx);
+            }
             let vm = view.view_model_mut();
             vm.set_expand_all(true);
-            let row = select
+            let rows: Vec<_> = select
                 .as_deref()
-                .and_then(|label| vm.rows().iter().find(|r| r.label == label).map(|r| r.id));
-            match row {
-                Some(id) => vm.select(Some(id)),
+                .unwrap_or("")
+                .split('|')
+                .filter_map(|label| vm.rows().iter().find(|r| r.label == label).map(|r| r.id))
+                .collect();
+            match rows.split_first() {
+                Some((first, rest)) => {
+                    vm.select(Some(*first));
+                    for id in rest {
+                        vm.toggle_in_selection(*id);
+                    }
+                }
                 None => vm.select_index(3),
             }
             if panels.split(',').any(|p| p == "history") {
