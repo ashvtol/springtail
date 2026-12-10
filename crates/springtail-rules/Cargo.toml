@@ -3,8 +3,25 @@ name = "springtail-rules"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "Springtail rule model, matcher and engine (spec 003). Pure Rust, no I/O."
 
 [dependencies]
+springtail-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ipnet = { version = "2", features = ["serde"] }
+arc-swap = "1"
+
+[dev-dependencies]
+rstest.workspace = true
+proptest.workspace = true
+insta.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "eval"
+harness = false
 
 [lints]
 workspace = true

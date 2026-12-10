@@ -1,6 +1,6 @@
 # 003 · Rule engine
 
-Status: Draft · Milestone S3 · Size about 2 weeks
+Status: Approved (10 Dec 2026) · Milestone S3 · Size about 2 weeks
 
 ## Context
 Every firewall feature goes through one function: "given this flow, what's the verdict?" This is pure Rust, so it's the most heavily tested part of Springtail. It's linked into the macOS extension through `springtail-ffi` in S4.

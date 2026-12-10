@@ -153,6 +153,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
 
 [[package]]
+name = "arc-swap"
+version = "1.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "arg_enum_proc_macro"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2748,6 +2757,9 @@ name = "ipnet"
 version = "2.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "ipnetwork"
@@ -5160,6 +5172,18 @@ version = "0.1.0"
 [[package]]
 name = "springtail-rules"
 version = "0.1.0"
+dependencies = [
+ "arc-swap",
+ "criterion 0.7.0",
+ "insta",
+ "ipnet",
+ "proptest",
+ "rstest",
+ "serde",
+ "serde_json",
+ "springtail-core",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "springtail-store"
