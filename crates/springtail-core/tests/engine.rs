@@ -307,3 +307,36 @@ fn r_core_09_app_identity_is_plain_data() {
     }
     "#);
 }
+
+/// R-SRC-01 (`incoming`): a connection remembers which side sent its first packet.
+#[test]
+fn r_src_01_connection_records_who_opened_it() {
+    let mut acc = Accounting::default();
+    let out = key("8.8.8.8", 443);
+    let inc = key("1.1.1.1", 22);
+    acc.apply(&ev(1, out, Direction::Outgoing, 10, None), &NoGeo);
+    acc.apply(&ev(2, out, Direction::Incoming, 10, None), &NoGeo);
+    acc.apply(&ev(3, inc, Direction::Incoming, 10, None), &NoGeo);
+    acc.apply(&ev(4, inc, Direction::Outgoing, 10, None), &NoGeo);
+    // Packets can arrive out of order: the earliest one decides.
+    let late = key("1.1.1.2", 8080);
+    acc.apply(&ev(9, late, Direction::Outgoing, 10, None), &NoGeo);
+    acc.apply(&ev(8, late, Direction::Incoming, 10, None), &NoGeo);
+    let opened: Vec<_> = acc
+        .connections()
+        .into_iter()
+        .map(|c| (c.key.remote.port, c.opened_by))
+        .collect();
+    assert!(
+        opened.contains(&(Some(443), Direction::Outgoing)),
+        "{opened:?}"
+    );
+    assert!(
+        opened.contains(&(Some(22), Direction::Incoming)),
+        "{opened:?}"
+    );
+    assert!(
+        opened.contains(&(Some(8080), Direction::Incoming)),
+        "{opened:?}"
+    );
+}

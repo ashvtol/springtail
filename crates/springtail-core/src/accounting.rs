@@ -1,7 +1,7 @@
 //! Per-connection, host, app, service and country totals (R-CORE-03).
 
 use crate::geo::{CountryCode, GeoInfo, GeoLookup};
-use crate::model::{AppIdentity, AppKey, FlowEvent, FlowKey, Timestamp, Traffic};
+use crate::model::{AppIdentity, AppKey, Direction, FlowEvent, FlowKey, Timestamp, Traffic};
 use crate::service::Service;
 use crate::snapshot::{AppTotals, ConnectionInfo, CountryTotals, HostInfo, ServiceTotals};
 use std::collections::HashMap;
@@ -14,6 +14,7 @@ struct Conn {
     traffic: Traffic,
     first_seen: Timestamp,
     last_seen: Timestamp,
+    opened_by: Direction,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -52,7 +53,11 @@ impl Accounting {
             traffic: Traffic::default(),
             first_seen: ev.at,
             last_seen: ev.at,
+            opened_by: dir,
         });
+        if ev.at < conn.first_seen {
+            conn.opened_by = dir;
+        }
         conn.traffic.add(dir, bytes, packets);
         conn.last_seen = conn.last_seen.max(ev.at);
         conn.first_seen = conn.first_seen.min(ev.at);
@@ -143,6 +148,7 @@ impl Accounting {
                     traffic: c.traffic,
                     first_seen: c.first_seen,
                     last_seen: c.last_seen,
+                    opened_by: c.opened_by,
                     remote_name: host.and_then(|h| h.name.clone()),
                     geo: host.map(|h| h.geo.clone()).unwrap_or_default(),
                 }

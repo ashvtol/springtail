@@ -69,7 +69,7 @@ impl Render for SearchField {
         let p = &t.palette;
         let focused = self.focus.is_focused(window);
         let (shown, color): (SharedString, _) = if self.text.is_empty() {
-            ("Search".into(), p.tertiary_label)
+            ("Search  (app: host: since:1h)".into(), p.tertiary_label)
         } else {
             (self.text.clone().into(), p.label)
         };
@@ -98,11 +98,21 @@ impl Render for SearchField {
             .text_size(px(t.typography.body))
             .child(div().text_color(p.secondary_label).child("⌕"))
             .child(
+                // One line; when the text is wider than the field, show its end (where the
+                // caret is) rather than wrapping.
                 div()
                     .flex_1()
+                    .min_w_0()
                     .overflow_hidden()
-                    .text_color(color)
-                    .child(shown),
+                    .flex()
+                    .when(!self.text.is_empty(), |d| d.justify_end())
+                    .child(
+                        div()
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .text_color(color)
+                            .child(shown),
+                    ),
             )
             .when(focused, |d| {
                 d.child(div().w(px(1.)).h(px(14.)).bg(p.accent))

@@ -3,7 +3,7 @@
 
 use springtail_core::Protocol;
 use springtail_core::geo::{Asn, CountryCode, GeoInfo};
-use springtail_core::model::{AppIdentity, Endpoint, FlowKey, Timestamp, Traffic};
+use springtail_core::model::{AppIdentity, Direction, Endpoint, FlowKey, Timestamp, Traffic};
 use springtail_core::service::Service;
 use springtail_core::snapshot::{ConnectionInfo, CoreSnapshot};
 
@@ -50,6 +50,7 @@ pub fn conn(
         },
         first_seen: Timestamp(1_765_340_000_000),
         last_seen: Timestamp(1_765_340_060_000),
+        opened_by: Direction::Outgoing,
         remote_name: name.map(str::to_owned),
         geo: GeoInfo {
             country: country.and_then(CountryCode::parse),

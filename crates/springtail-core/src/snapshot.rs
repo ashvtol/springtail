@@ -1,7 +1,7 @@
 //! `CoreSnapshot`: what the engine publishes every interval (R-CORE-08). Plain data, no UI types.
 
 use crate::geo::{CountryCode, GeoInfo};
-use crate::model::{AppIdentity, FlowKey, Timestamp, Traffic};
+use crate::model::{AppIdentity, Direction, FlowKey, Timestamp, Traffic};
 use crate::service::{Service, ServiceCategory};
 use serde::Serialize;
 use std::net::IpAddr;
@@ -14,6 +14,9 @@ pub struct ConnectionInfo {
     pub traffic: Traffic,
     pub first_seen: Timestamp,
     pub last_seen: Timestamp,
+    /// Which side sent the connection's first packet: `Incoming` means the remote end
+    /// connected to this Mac.
+    pub opened_by: Direction,
     /// Reverse DNS name of the remote host, once resolved.
     pub remote_name: Option<String>,
     pub geo: GeoInfo,

@@ -4,7 +4,8 @@
 use super::chart::TrafficSeries;
 use super::favourites::{Favourite, Favourites};
 use super::inspector::Inspector;
-use springtail_core::model::{AppIdentity, Traffic};
+use super::search::Query;
+use springtail_core::model::{AppIdentity, Timestamp, Traffic};
 use springtail_core::snapshot::{ConnectionInfo, CoreSnapshot};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashSet};
@@ -125,6 +126,9 @@ pub struct MonitorViewModel {
     sidebar: SidebarItem,
     grouping: Grouping,
     query: String,
+    parsed: Query,
+    /// Time of the latest snapshot; `since:` counts back from it.
+    now: Timestamp,
     expanded: HashSet<NodeId>,
     expand_all: bool,
     selected: Option<NodeId>,
@@ -240,6 +244,8 @@ impl MonitorViewModel {
             sidebar: SidebarItem::All,
             grouping: Grouping::AppDomainHost,
             query: String::new(),
+            parsed: Query::default(),
+            now: Timestamp::default(),
             expanded: HashSet::new(),
             expand_all: false,
             selected: None,
@@ -265,6 +271,7 @@ impl MonitorViewModel {
             self.last_seq = snap.seq;
         }
         self.connections.clone_from(&snap.connections);
+        self.now = snap.taken_at;
         self.rebuild();
     }
 
@@ -285,9 +292,11 @@ impl MonitorViewModel {
         self.rebuild();
     }
 
-    /// Plain-text search over app, host, IP, port, service and country (R-MON-07).
+    /// Search: plain text over app, host, IP, port, service and country (R-MON-07), plus
+    /// tokens such as `app:` and `since:1h` (R-SRC-01; see `search.rs`).
     pub fn set_query(&mut self, q: &str) {
         self.query = q.trim().to_lowercase();
+        self.parsed = Query::parse(&self.query);
         self.rebuild();
     }
 
@@ -412,27 +421,7 @@ impl MonitorViewModel {
     // ---- building ----
 
     fn matches(&self, c: &ConnectionInfo) -> bool {
-        let q = &self.query;
-        if q.is_empty() {
-            return true;
-        }
-        let port = c.key.remote.port.map(|p| p.to_string()).unwrap_or_default();
-        let local_port = c.key.local.port.map(|p| p.to_string()).unwrap_or_default();
-        let app = c.app.as_ref();
-        [
-            app_label(c),
-            app.map(|a| a.path.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            host_label(c),
-            c.key.remote.ip.to_string(),
-            port,
-            local_port,
-            c.service.to_string(),
-            c.key.protocol.to_string(),
-            country_label(c),
-        ]
-        .iter()
-        .any(|field| field.to_lowercase().contains(q.as_str()))
+        self.parsed.is_empty() || self.parsed.matches(c, self.now)
     }
 
     fn is_favourite_connection(&self, c: &ConnectionInfo) -> bool {

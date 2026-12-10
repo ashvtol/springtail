@@ -108,3 +108,24 @@ fn r_his_02_demo_history_is_seeded_once() {
         "demo never writes the real history"
     );
 }
+
+/// R-SRC-01: in the demo this Mac opens every connection, so `incoming` stays meaningful.
+#[test]
+fn r_src_01_demo_connections_are_opened_locally() {
+    use springtail_core::model::Direction;
+    use springtail_core::source::SourcePoll;
+    let mut source = springtail_ui::capture::demo_source();
+    let mut first = std::collections::HashMap::new();
+    for _ in 0..40 {
+        if let SourcePoll::Events(events) = source.poll(std::time::Duration::ZERO) {
+            for ev in events {
+                first.entry(ev.key).or_insert(ev.direction);
+            }
+        }
+    }
+    assert!(first.len() > 5, "demo made {} connections", first.len());
+    assert!(
+        first.values().all(|d| *d == Direction::Outgoing),
+        "{first:?}"
+    );
+}

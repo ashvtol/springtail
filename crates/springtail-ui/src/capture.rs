@@ -280,10 +280,15 @@ pub fn start_demo() -> MonitorFeed {
         log::warn!("demo history not seeded: {e}");
     }
     feed(
-        spawn(Box::new(DemoSource::new()), Arc::new(DemoResolver))
-            .map(|rx| with_history(rx, &path)),
+        spawn(demo_source(), Arc::new(DemoResolver)).map(|rx| with_history(rx, &path)),
         history_reader(&path),
     )
+}
+
+/// The demo's synthetic traffic, for tests.
+#[doc(hidden)]
+pub fn demo_source() -> Box<dyn FlowSource> {
+    Box::new(DemoSource::new())
 }
 
 struct DemoResolver;
@@ -342,6 +347,8 @@ const DEMO_APPS: [(&str, &str, &[usize]); 6] = [
 struct DemoSource {
     clock: SystemClock,
     seed: u64,
+    /// Connections already opened; this Mac sends the first packet of each.
+    opened: std::collections::HashSet<FlowKey>,
 }
 
 impl DemoSource {
@@ -349,6 +356,7 @@ impl DemoSource {
         Self {
             clock: SystemClock,
             seed: 0x5eed,
+            opened: std::collections::HashSet::new(),
         }
     }
 
@@ -392,7 +400,7 @@ impl FlowSource for DemoSource {
                 team_id: None,
                 display_name: name.into(),
             };
-            let incoming = self.rand(3) > 0;
+            let incoming = self.rand(3) > 0 && !self.opened.insert(key);
             let size = if incoming {
                 400 + self.rand(30_000)
             } else {

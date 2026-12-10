@@ -138,6 +138,11 @@ impl MonitorWindow {
         &mut self.vm
     }
 
+    /// Types `text` into the search field, as the user would.
+    pub fn set_search_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.search.update(cx, |field, cx| field.set_text(text, cx));
+    }
+
     /// The history panel, while it is shown.
     pub fn history_panel(&self) -> Option<Entity<HistoryPanel>> {
         self.history.clone()

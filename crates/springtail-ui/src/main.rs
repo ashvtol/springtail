@@ -65,7 +65,8 @@ fn main() {
 /// Dev hook (`--features dev-screenshot`): `SPRINGTAIL_SCREENSHOT=/path.png` lets the feed run,
 /// expands the tree, selects a connection, renders the window to a PNG and quits.
 /// `SPRINGTAIL_SCREENSHOT_PANELS=history,map` opens those panels first;
-/// `SPRINGTAIL_SCREENSHOT_SELECT=<row label>` selects that row instead of the fourth.
+/// `SPRINGTAIL_SCREENSHOT_SELECT=<row label>` selects that row instead of the fourth;
+/// `SPRINGTAIL_SCREENSHOT_QUERY=<text>` types that into search first.
 #[cfg(feature = "dev-screenshot")]
 fn dev_screenshot(
     window: gpui::Task<
@@ -83,7 +84,11 @@ fn dev_screenshot(
         cx.background_executor().timer(Duration::from_secs(4)).await;
         let panels = std::env::var("SPRINGTAIL_SCREENSHOT_PANELS").unwrap_or_default();
         let select = std::env::var("SPRINGTAIL_SCREENSHOT_SELECT").ok();
+        let query = std::env::var("SPRINGTAIL_SCREENSHOT_QUERY").ok();
         let _ = handle.update(cx, |view, _, cx| {
+            if let Some(q) = &query {
+                view.set_search_text(q, cx);
+            }
             let vm = view.view_model_mut();
             vm.set_expand_all(true);
             let row = select

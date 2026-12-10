@@ -29,6 +29,7 @@ pub fn project(p: LatLon) -> (f32, f32) {
 pub struct World {
     land: Vec<Vec<LatLon>>,
     countries: HashMap<CountryCode, LatLon>,
+    names: HashMap<CountryCode, String>,
 }
 
 impl World {
@@ -41,6 +42,7 @@ impl World {
     pub fn parse(text: &str) -> World {
         let mut land = Vec::new();
         let mut countries = HashMap::new();
+        let mut names = HashMap::new();
         for line in text.lines() {
             let mut parts = line.split_whitespace();
             match parts.next() {
@@ -54,6 +56,10 @@ impl World {
                         (CountryCode::parse(code), lat.parse(), lon.parse())
                     {
                         countries.insert(code, LatLon { lat, lon });
+                        let name = parts.collect::<Vec<_>>().join(" ");
+                        if !name.is_empty() {
+                            names.insert(code, name);
+                        }
                     }
                 }
                 Some("L") => {
@@ -73,7 +79,11 @@ impl World {
                 _ => {}
             }
         }
-        World { land, countries }
+        World {
+            land,
+            countries,
+            names,
+        }
     }
 
     pub fn land(&self) -> &[Vec<LatLon>] {
@@ -82,6 +92,11 @@ impl World {
 
     pub fn country_point(&self, code: CountryCode) -> Option<LatLon> {
         self.countries.get(&code).copied()
+    }
+
+    /// English name, e.g. "United Kingdom" for GB.
+    pub fn country_name(&self, code: CountryCode) -> Option<&str> {
+        self.names.get(&code).map(String::as_str)
     }
 }
 

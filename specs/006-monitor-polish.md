@@ -55,3 +55,10 @@ S6-T1 store + rollups · S6-T2 history chart · S6-T4 token search · S6-T5 map 
 - **Projection**: equirectangular, cropped to 84° N … 58° S. Arcs are quadratic curves from home to each point that bow toward the top of the map.
 - **Selection** (R-MAP-02): the map shows what the list shows (sidebar and search filters apply). With a row selected, points and arcs that aren't among that row's connections are dimmed.
 - Opened with ⇧⌘M or View ▸ World Map; it sits under the toolbar, below the history panel if both are open.
+
+### Search tokens (R-SRC-01; 10 Dec 2026)
+- **Syntax**: words separated by spaces, all of which must match; quote values with spaces (`app:"google chrome"`). Case doesn't matter. Words that aren't tokens are searched as plain text (R-MON-07), joined back into one phrase. An unknown token (`foo:bar`) or a value that doesn't parse (`since:soon`) is plain text too, so a typo shows no results instead of being ignored.
+- **Tokens**: `app:` (name or path), `host:` (resolved name or IP), `country:` (ISO code exactly, or part of the English name from the map data, e.g. `country:"united kingdom"`), `city:` (needs a city database), `port:` (local or remote port number exactly, or a service name such as `port:https`), `incoming`, `since:` (`45s`, `10m`, `1h`, `3d`, `2w`; a bare number is minutes).
+- **`incoming`**: the core now records which side sent a connection's first packet (`ConnectionInfo::opened_by`; the earliest packet wins when they arrive out of order). In the demo, this Mac opens every connection.
+- **`since:`** counts back from the latest snapshot's time, not the wall clock, so it also works on imported capture files.
+- The empty search field hints at the tokens; a long query stays on one line and shows its end.
